@@ -1,0 +1,47 @@
+<resources>
+    <!-- Avenged dark editor palette -->
+    <color name="colorPrimary">#FF5A5F</color>
+    <color name="colorPrimaryVariant">#D94349</color>
+    <color name="colorOnPrimary">#FFFFFF</color>
+
+    <color name="colorSecondary">#FF5A5F</color>
+    <color name="colorSecondaryVariant">#D94349</color>
+    <color name="colorOnSecondary">#FFFFFF</color>
+
+    <color name="background">#0F1115</color>
+    <color name="colorOnBackground">#F4F5F7</color>
+
+    <color name="colorSurface">#1A1D24</color>
+    <color name="colorOnSurface">#F4F5F7</color>
+
+    <color name="statusBarColor">#0F1115</color>
+    <color name="navigationBarColor">#0F1115</color>
+    <color name="cinemaBlack">#000000</color>
+    <color name="textColor">#F4F5F7</color>
+
+    <color name="surfaceContainerLowest">#0F1115</color>
+    <color name="surfaceContainer">#171A20</color>
+    <color name="surfaceContainerHigh">#1A1D24</color>
+    <color name="surfaceVariant">#242832</color>
+    <color name="floatingPanelBackground">#1A1D24</color>
+
+    <color name="primaryContainer">#FF5A5F</color>
+    <color name="onPrimaryContainer">#FFFFFF</color>
+
+    <color name="tertiary">#F5B942</color>
+    <color name="tertiaryContainer">#D99A24</color>
+    <color name="onTertiary">#171A20</color>
+
+    <color name="outline">#3A404B</color>
+    <color name="outlineVariant">#2A303A</color>
+    <color name="iconSecondary">#9299A6</color>
+
+    <color name="activeTool">#FF5A5F</color>
+    <color name="activeToolBackground">#332024</color>
+    <color name="inactiveTool">#9299A6</color>
+    <color name="inactiveToolBackground">#222630</color>
+
+    <color name="toolTextActive">#FF7377</color>
+    <color name="toolTextInactive">#A0A6B2</color>
+    <color name="sliderHalo">#252A34</color>
+</resources>
