@@ -5,14 +5,14 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:background="@drawable/bg_bottom_nav_docked"
-    android:padding="16dp"
+    android:padding="10dp"
     android:elevation="12dp">
 
     <!-- Header & Invert Toggle Row -->
     <RelativeLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="12dp">
+        android:layout_marginBottom="6dp">
 
         <TextView
             android:layout_width="wrap_content"
@@ -42,7 +42,7 @@
         android:layout_height="wrap_content"
         android:scrollbars="none"
         android:clipToPadding="false"
-        android:layout_marginBottom="16dp">
+        android:layout_marginBottom="8dp">
 
         <LinearLayout
             android:layout_width="wrap_content"
@@ -53,7 +53,7 @@
             <!-- None -->
             <LinearLayout
                 android:id="@+id/btnMaskNone"
-                android:layout_width="72dp"
+                android:layout_width="62dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center"
@@ -63,13 +63,13 @@
 
                 <FrameLayout
                     android:id="@+id/bgMaskNone"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="@drawable/bg_aspect_ratio_item">
                     <ImageView
                         android:id="@+id/imgMaskNone"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_close_24"
                         app:tint="@color/toolTextInactive" />
@@ -81,13 +81,13 @@
                     android:text="None"
                     android:textSize="11sp"
                     android:textColor="@color/textColor"
-                    android:layout_marginTop="6dp" />
+                    android:layout_marginTop="3dp" />
             </LinearLayout>
 
             <!-- Split -->
             <LinearLayout
                 android:id="@+id/btnMaskSplit"
-                android:layout_width="72dp"
+                android:layout_width="62dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center"
@@ -97,13 +97,13 @@
 
                 <FrameLayout
                     android:id="@+id/bgMaskSplit"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="@drawable/bg_aspect_ratio_item">
                     <ImageView
                         android:id="@+id/imgMaskSplit"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_split_24"
                         app:tint="@color/toolTextInactive" />
@@ -115,13 +115,13 @@
                     android:text="Split"
                     android:textSize="11sp"
                     android:textColor="@color/textColor"
-                    android:layout_marginTop="6dp" />
+                    android:layout_marginTop="3dp" />
             </LinearLayout>
 
             <!-- Shutter -->
             <LinearLayout
                 android:id="@+id/btnMaskShutter"
-                android:layout_width="72dp"
+                android:layout_width="62dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center"
@@ -131,13 +131,13 @@
 
                 <FrameLayout
                     android:id="@+id/bgMaskShutter"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="@drawable/bg_aspect_ratio_item">
                     <ImageView
                         android:id="@+id/imgMaskShutter"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_shutter_24"
                         app:tint="@color/toolTextInactive" />
@@ -149,13 +149,13 @@
                     android:text="Shutter"
                     android:textSize="11sp"
                     android:textColor="@color/textColor"
-                    android:layout_marginTop="6dp" />
+                    android:layout_marginTop="3dp" />
             </LinearLayout>
 
             <!-- Ellipse -->
             <LinearLayout
                 android:id="@+id/btnMaskEllipse"
-                android:layout_width="72dp"
+                android:layout_width="62dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center"
@@ -165,13 +165,13 @@
 
                 <FrameLayout
                     android:id="@+id/bgMaskEllipse"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="@drawable/bg_aspect_ratio_item">
                     <ImageView
                         android:id="@+id/imgMaskEllipse"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_ellipse_24"
                         app:tint="@color/toolTextInactive" />
@@ -183,13 +183,13 @@
                     android:text="Ellipse"
                     android:textSize="11sp"
                     android:textColor="@color/textColor"
-                    android:layout_marginTop="6dp" />
+                    android:layout_marginTop="3dp" />
             </LinearLayout>
 
             <!-- Rectangle -->
             <LinearLayout
                 android:id="@+id/btnMaskRectangle"
-                android:layout_width="72dp"
+                android:layout_width="62dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center"
@@ -199,13 +199,13 @@
 
                 <FrameLayout
                     android:id="@+id/bgMaskRectangle"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="@drawable/bg_aspect_ratio_item">
                     <ImageView
                         android:id="@+id/imgMaskRectangle"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_crop_square_24"
                         app:tint="@color/toolTextInactive" />
@@ -217,13 +217,13 @@
                     android:text="Rectangle"
                     android:textSize="11sp"
                     android:textColor="@color/textColor"
-                    android:layout_marginTop="6dp" />
+                    android:layout_marginTop="3dp" />
             </LinearLayout>
 
             <!-- Heart -->
             <LinearLayout
                 android:id="@+id/btnMaskHeart"
-                android:layout_width="72dp"
+                android:layout_width="62dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center"
@@ -233,13 +233,13 @@
 
                 <FrameLayout
                     android:id="@+id/bgMaskHeart"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="@drawable/bg_aspect_ratio_item">
                     <ImageView
                         android:id="@+id/imgMaskHeart"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_heart_24"
                         app:tint="@color/toolTextInactive" />
@@ -251,13 +251,13 @@
                     android:text="Heart"
                     android:textSize="11sp"
                     android:textColor="@color/textColor"
-                    android:layout_marginTop="6dp" />
+                    android:layout_marginTop="3dp" />
             </LinearLayout>
 
             <!-- Star -->
             <LinearLayout
                 android:id="@+id/btnMaskStar"
-                android:layout_width="72dp"
+                android:layout_width="62dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center"
@@ -267,13 +267,13 @@
 
                 <FrameLayout
                     android:id="@+id/bgMaskStar"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="@drawable/bg_aspect_ratio_item">
                     <ImageView
                         android:id="@+id/imgMaskStar"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
                         android:layout_gravity="center"
                         android:src="@drawable/ic_star_24"
                         app:tint="@color/toolTextInactive" />
@@ -285,7 +285,7 @@
                     android:text="Star"
                     android:textSize="11sp"
                     android:textColor="@color/textColor"
-                    android:layout_marginTop="6dp" />
+                    android:layout_marginTop="3dp" />
             </LinearLayout>
 
         </LinearLayout>
@@ -329,7 +329,7 @@
         <com.google.android.material.slider.Slider
             android:id="@+id/sliderMaskFeather"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="36dp"
             android:valueFrom="0"
             android:valueTo="100"
             android:stepSize="1"
@@ -430,6 +430,21 @@
             app:trackColorInactive="@color/surfaceContainerHigh" />
     </LinearLayout>
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnMaskAddKeyframe"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="4dp"
+        android:text="◇  Add Mask Keyframe"
+        android:textSize="12sp"
+        android:textColor="@color/colorPrimary"
+        app:strokeColor="@color/colorPrimary"
+        app:cornerRadius="12dp"
+        android:insetTop="0dp"
+        android:insetBottom="0dp" />
+
     <!-- Bottom Action Bar (Reset & Done) -->
     <RelativeLayout
         android:layout_width="match_parent"
@@ -440,7 +455,7 @@
             android:id="@+id/btnResetMask"
             style="@style/Widget.MaterialComponents.Button.OutlinedButton"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="36dp"
             android:layout_alignParentStart="true"
             android:text="Reset All"
             android:textColor="@color/colorPrimary"
@@ -456,7 +471,7 @@
             android:id="@+id/btnDoneMaskSheet"
             style="@style/Widget.MaterialComponents.Button"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="36dp"
             android:layout_alignParentEnd="true"
             android:text="@string/done"
             android:textColor="@color/colorOnPrimary"

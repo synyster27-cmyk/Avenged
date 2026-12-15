@@ -40,3 +40,13 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+.ssh/
+storage/
+build/
+.gradle/
+*.pem
+*.key
+*.ppk
+id_*
+*.zip

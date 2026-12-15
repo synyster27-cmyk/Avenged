@@ -528,16 +528,99 @@ class FFmpegRenderEngine(private val context: Context) {
         return executeCommand(command)
     }
 
+    /**
+     * Reverse a clip without buffering the entire source in FFmpeg's reverse filter.
+     *
+     * FFmpeg's reverse filter stores every decoded frame in the selected segment. For
+     * long/high-resolution phone videos this can exhaust the app's memory and freeze
+     * the device. We instead reverse short, independently encoded chunks, then join
+     * those chunks in reverse chronological order. Peak reverse-filter memory is
+     * therefore bounded to approximately 1.5 seconds of frames.
+     */
     suspend fun reverseVideo(
         sourceFilePath: String,
         startMs: Long,
         endMs: Long,
         outputFilePath: String
     ): RenderResult {
-        val startSecs = startMs / 1000.0
-        val durationSecs = (endMs - startMs) / 1000.0
-        val command = "-y -ss $startSecs -i \"$sourceFilePath\" -to $durationSecs -filter:v \"reverse,format=yuv420p\" -filter:a \"areverse\" -c:v libx264 -c:a aac \"$outputFilePath\""
-        return executeCommand(command)
+        return withContext(Dispatchers.IO) {
+            val source = File(sourceFilePath)
+            val output = File(outputFilePath)
+            val durationMs = endMs - startMs
+            if (!source.isFile || source.length() <= 0L) {
+                return@withContext RenderResult.Failure("Reverse failed: source video is missing or empty.")
+            }
+            if (startMs < 0L || durationMs <= 0L) {
+                return@withContext RenderResult.Failure("Reverse failed: invalid trim range.")
+            }
+
+            val workDir = File(output.parentFile ?: context.cacheDir,
+                "reverse_chunks_${System.currentTimeMillis()}")
+            if (!workDir.mkdirs()) {
+                return@withContext RenderResult.Failure("Reverse failed: could not create temporary workspace.")
+            }
+
+            try {
+                val chunkDurationMs = 1500L
+                val chunks = mutableListOf<File>()
+                var offsetMs = 0L
+                var chunkIndex = 0
+
+                while (offsetMs < durationMs) {
+                    val thisChunkMs = minOf(chunkDurationMs, durationMs - offsetMs)
+                    val chunkFile = File(workDir, "chunk_${chunkIndex.toString().padStart(5, '0')}.mp4")
+                    val seekSeconds = (startMs + offsetMs) / 1000.0
+                    val lengthSeconds = thisChunkMs / 1000.0
+                    val command = "-y -ss $seekSeconds -t $lengthSeconds -i \"${source.absolutePath}\" " +
+                        "-map 0:v:0 -map 0:a? -vf \"reverse,format=yuv420p\" -af \"areverse\" " +
+                        "-c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -threads 2 " +
+                        "-c:a aac -b:a 160k -avoid_negative_ts make_zero \"${chunkFile.absolutePath}\""
+                    when (val result = executeCommand(command)) {
+                        is RenderResult.Success -> {
+                            if (!chunkFile.isFile || chunkFile.length() == 0L) {
+                                return@withContext RenderResult.Failure("Reverse failed: FFmpeg produced an empty chunk.")
+                            }
+                            chunks.add(chunkFile)
+                        }
+                        is RenderResult.Failure -> return@withContext result
+                        RenderResult.Cancelled -> return@withContext RenderResult.Cancelled
+                    }
+                    offsetMs += thisChunkMs
+                    chunkIndex++
+                }
+
+                if (chunks.isEmpty()) {
+                    return@withContext RenderResult.Failure("Reverse failed: no video chunks were produced.")
+                }
+
+                // The chunk list must be reversed as well as each chunk's frames.
+                val concatList = File(workDir, "reverse_concat.txt")
+                concatList.bufferedWriter().use { writer ->
+                    chunks.asReversed().forEach { chunk ->
+                        val escapedPath = chunk.absolutePath.replace("'", "'\\''")
+                        writer.append("file '").append(escapedPath).append("'\n")
+                    }
+                }
+
+                output.parentFile?.mkdirs()
+                output.delete()
+                val concatCommand = "-y -f concat -safe 0 -i \"${concatList.absolutePath}\" " +
+                    "-c copy -movflags +faststart \"${output.absolutePath}\""
+                when (val finalResult = executeCommand(concatCommand)) {
+                    is RenderResult.Success -> {
+                        if (output.isFile && output.length() > 0L) finalResult
+                        else RenderResult.Failure("Reverse failed: final video is empty.")
+                    }
+                    is RenderResult.Failure -> finalResult
+                    RenderResult.Cancelled -> RenderResult.Cancelled
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Chunked reverse failed: ${e.message}", e)
+                RenderResult.Failure("Reverse failed: ${e.message ?: "unexpected error"}")
+            } finally {
+                workDir.deleteRecursively()
+            }
+        }
     }
 
     suspend fun cropVideo(

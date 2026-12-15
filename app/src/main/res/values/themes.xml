@@ -16,6 +16,10 @@
         <item name="android:windowLightNavigationBar">false</item>
         <!-- Modern transitions -->
         <item name="android:windowActivityTransitions">true</item>
+        <item name="materialButtonStyle">@style/Avenged.MaterialButton</item>
+        <item name="materialButtonOutlinedStyle">@style/Avenged.MaterialButton.Outlined</item>
+        <item name="materialButtonTextStyle">@style/Avenged.MaterialButton.Text</item>
+        <item name="sliderStyle">@style/Avenged.Slider</item>
     </style>
 
     <style name="Editor" parent="Theme.Material3.Dark.NoActionBar">
@@ -33,6 +37,44 @@
         <item name="android:statusBarColor">@color/statusBarColor</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
+        <item name="materialButtonStyle">@style/Avenged.MaterialButton</item>
+        <item name="materialButtonOutlinedStyle">@style/Avenged.MaterialButton.Outlined</item>
+        <item name="materialButtonTextStyle">@style/Avenged.MaterialButton.Text</item>
+        <item name="sliderStyle">@style/Avenged.Slider</item>
+    </style>
+
+    <style name="Avenged.MaterialButton" parent="Widget.Material3.Button">
+        <item name="android:minHeight">38dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">10dp</item>
+        <item name="android:paddingLeft">14dp</item>
+        <item name="android:paddingRight">14dp</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+    <style name="Avenged.MaterialButton.Outlined" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:minHeight">38dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">10dp</item>
+        <item name="android:paddingLeft">14dp</item>
+        <item name="android:paddingRight">14dp</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+    <style name="Avenged.MaterialButton.Text" parent="Widget.Material3.Button.TextButton">
+        <item name="android:minHeight">36dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+    <style name="Avenged.Slider" parent="Widget.Material3.Slider">
+        <item name="haloColor">@color/sliderHalo</item>
+        <item name="thumbColor">@color/colorPrimary</item>
+        <item name="trackColorActive">@color/colorPrimary</item>
+        <item name="trackColorInactive">@color/outlineVariant</item>
     </style>
 
     <style name="DialogShapeAppearance" parent="">

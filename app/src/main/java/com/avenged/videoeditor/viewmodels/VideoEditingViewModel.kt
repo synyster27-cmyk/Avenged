@@ -75,6 +75,26 @@ class VideoEditingViewModel : ViewModel() {
         updateUiState { it.copy(canUndo = false) }
     }
 
+    /** Updates only timeline ordering metadata; clip operations and MergeItems remain untouched. */
+    fun setSequenceOrderMetadata(
+        orderedIds: List<String>,
+        migratedTransitions: List<EditOperation.Transition>? = null
+    ) {
+        val current = _project.value ?: return
+        val updatedOperations = if (migratedTransitions == null) current.operations else {
+            val replacements = migratedTransitions.associateBy { it.id }
+            current.operations.map { operation ->
+                if (operation is EditOperation.Transition) replacements[operation.id] ?: operation else operation
+            }
+        }
+        _project.value = current.copy(
+            operations = updatedOperations,
+            sequenceOrder = orderedIds.toList(),
+            lastModifiedAt = System.currentTimeMillis()
+        )
+        _hasUnsavedEdits.value = true
+    }
+
     fun loadProject(project: VideoProject) {
         _project.value = project
         _undoStack.value = emptyList()
@@ -859,7 +879,25 @@ class VideoEditingViewModel : ViewModel() {
 
         // ── MERGE PATH ────────────────────────────────────────────────────────
         if (mergeOp != null) {
-            val inputCount = 1 + mergeOp.videoUris.size
+            // FFmpeg inputs are still opened in their legacy source-first order, but the
+            // filter graph is built in the exact persisted timeline order. Keeping the
+            // physical input index separate from the sequence slot prevents a reorder
+            // from reading the wrong video or audio stream.
+            val importedItems = mergeOp.items
+            val clipIdToPhysicalInput = buildMap {
+                put(currentProject.mainClipId, 0)
+                importedItems.forEachIndexed { index, item -> put(item.clipId, index + 1) }
+            }
+            val requestedOrder = currentProject.sequenceOrder.orEmpty()
+            val orderedPhysicalInputs = if (requestedOrder.isEmpty()) {
+                (0..importedItems.size).toList()
+            } else {
+                val resolved = requestedOrder.mapNotNull { clipIdToPhysicalInput[it] }.distinct().toMutableList()
+                // Keep newly-added or legacy clips that were not in the stored order.
+                (0..importedItems.size).forEach { physical -> if (physical !in resolved) resolved.add(physical) }
+                resolved
+            }
+            val inputCount = orderedPhysicalInputs.size
             val filterParts = mutableListOf<String>()
 
             var mainWidth = 1280
@@ -913,8 +951,10 @@ class VideoEditingViewModel : ViewModel() {
             val hasAudioArray = BooleanArray(inputCount)
             val durationsArray = DoubleArray(inputCount)
             
-            hasAudioArray[0] = if (isMainImage) false else hasAudio
-            durationsArray[0] = if (isMainImage) {
+            val importedAudioByPhysicalInput = BooleanArray(importedItems.size + 1)
+            val importedDurationByPhysicalInput = DoubleArray(importedItems.size + 1)
+            importedAudioByPhysicalInput[0] = if (isMainImage) false else hasAudio
+            importedDurationByPhysicalInput[0] = if (isMainImage) {
                 if (trimOp != null) (trimOp.endMs - trimOp.startMs) / 1000.0 else 5.0
             } else if (speedOp?.proxyUri != null) {
                 val base = if (trimOp != null) (trimOp.endMs - trimOp.startMs) else sourceDurationMs
@@ -925,9 +965,9 @@ class VideoEditingViewModel : ViewModel() {
                 sourceDurationMs / 1000.0
             }
 
-            for ((idx, item) in mergeOp.items.withIndex()) {
+            for ((idx, item) in importedItems.withIndex()) {
                 val path = item.uri.path ?: item.uri.toString()
-                hasAudioArray[idx + 1] = try {
+                importedAudioByPhysicalInput[idx + 1] = try {
                     val isImage = path.endsWith(".png", ignoreCase = true) || 
                                   path.endsWith(".jpg", ignoreCase = true) || 
                                   path.endsWith(".jpeg", ignoreCase = true) ||
@@ -945,31 +985,45 @@ class VideoEditingViewModel : ViewModel() {
                         }
                     }
                 } catch (e: Exception) { false }
-                durationsArray[idx + 1] = item.trimmedDurationMs / 1000.0
+                importedDurationByPhysicalInput[idx + 1] = item.trimmedDurationMs / 1000.0
             }
 
+            // Convert physical source-first inputs into timeline-slot arrays.
+            for ((slot, physicalInput) in orderedPhysicalInputs.withIndex()) {
+                hasAudioArray[slot] = importedAudioByPhysicalInput[physicalInput]
+                durationsArray[slot] = importedDurationByPhysicalInput[physicalInput]
+            }
 
             for (i in 0 until inputCount) {
-                val colorFilterOp = operations.filterIsInstance<EditOperation.ColorFilter>().find { it.index == i }
+                val physicalInput = orderedPhysicalInputs[i]
+                val legacyClipIndex = physicalInput
+                val clipIdForSlot = if (physicalInput == 0) currentProject.mainClipId else importedItems.getOrNull(physicalInput - 1)?.clipId
+                val colorFilterOp = operations.filterIsInstance<EditOperation.ColorFilter>().find {
+                    if (it.clipId != null && clipIdForSlot != null) it.clipId == clipIdForSlot else it.index == legacyClipIndex
+                }
                 val lutFilterExpr = colorFilterOp?.let { getFFmpegFilterForName(it.filterName) }
-                val adjustOp = operations.filterIsInstance<EditOperation.Adjust>().find { it.index == i }
+                val adjustOp = operations.filterIsInstance<EditOperation.Adjust>().find {
+                    if (it.clipId != null && clipIdForSlot != null) it.clipId == clipIdForSlot else it.index == legacyClipIndex
+                }
                 val adjustFilterExpr = adjustOp?.let { getFFmpegFilterForAdjust(it) }
 
-                val isMirrored = if (i == 0) {
+                val isMainClip = physicalInput == 0
+                val importedItem = if (isMainClip) null else importedItems.getOrNull(physicalInput - 1)
+                val isMirrored = if (isMainClip) {
                     operations.any { it is EditOperation.MirrorMain && it.isMirrored }
                 } else {
-                    mergeOp?.items?.getOrNull(i - 1)?.isMirrored == true
+                    importedItem?.isMirrored == true
                 }
                 
-                val maskConfig = if (i == 0) {
+                val maskConfig = if (isMainClip) {
                     val mainMask = operations.filterIsInstance<EditOperation.MaskMain>().lastOrNull()?.maskConfig
                     if (mainMask != null && mainMask.shape != EditOperation.MaskShape.NONE) {
                         mainMask
                     } else {
-                        mergeOp?.items?.getOrNull(0)?.maskConfig ?: EditOperation.MaskConfig()
+                        importedItems.firstOrNull()?.maskConfig ?: EditOperation.MaskConfig()
                     }
                 } else {
-                    mergeOp?.items?.getOrNull(i - 1)?.maskConfig ?: EditOperation.MaskConfig()
+                    importedItem?.maskConfig ?: EditOperation.MaskConfig()
                 }
                 
                 // 1. Prepare raw video with basic visual filters
@@ -1001,7 +1055,7 @@ class VideoEditingViewModel : ViewModel() {
                     preFilters += ",format=rgba,geq=r='r(X,Y)*($finalAlphaExpr/255)':g='g(X,Y)*($finalAlphaExpr/255)':b='b(X,Y)*($finalAlphaExpr/255)':a='255*($finalAlphaExpr/255)'"
                 }
                 
-                filterParts.add("[$i:v]$preFilters[pre$i]")
+                filterParts.add("[$physicalInput:v]$preFilters[pre$i]")
 
                 // 2. Apply background/padding
                 if (bgOp?.type == EditOperation.CanvasBackground.BackgroundType.BLUR) {
@@ -1029,9 +1083,11 @@ class VideoEditingViewModel : ViewModel() {
                     filterParts.add("[bg$i][fg$i]overlay=(W-w)/2:(H-h)/2:shortest=1,setsar=1,fps=30,format=yuv420p[norm$i]")
                 }
 
-                val isClipMuted = operations.filterIsInstance<EditOperation.MuteClip>().find { it.index == i }?.isMuted ?: false
+                val isClipMuted = operations.filterIsInstance<EditOperation.MuteClip>().find {
+                    if (it.clipId != null && clipIdForSlot != null) it.clipId == clipIdForSlot else it.index == legacyClipIndex
+                }?.isMuted ?: false
                 if (hasAudioArray[i] && !isClipMuted) {
-                    filterParts.add("[$i:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo[anorm$i]")
+                    filterParts.add("[$physicalInput:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo[anorm$i]")
                 } else {
                     val d = durationsArray[i]
                     filterParts.add("anullsrc=r=44100:cl=stereo,atrim=duration=$d,asetpts=PTS-STARTPTS[anorm$i]")
@@ -1040,8 +1096,18 @@ class VideoEditingViewModel : ViewModel() {
 
             // Build a list of per-gap transition info (gap i = between clip i and clip i+1)
             // transitionOps[i] is the Transition op for gap i, or null if none.
+            val orderedClipIds = orderedPhysicalInputs.map { physicalInput ->
+                if (physicalInput == 0) currentProject.mainClipId
+                else importedItems.getOrNull(physicalInput - 1)?.clipId
+            }
             val transitionOps = List(inputCount - 1) { gapIdx ->
-                operations.filterIsInstance<EditOperation.Transition>().find { it.index == gapIdx }
+                val leftId = orderedClipIds.getOrNull(gapIdx)
+                val rightId = orderedClipIds.getOrNull(gapIdx + 1)
+                operations.filterIsInstance<EditOperation.Transition>().find { transition ->
+                    if (transition.leftClipId != null && transition.rightClipId != null)
+                        transition.leftClipId == leftId && transition.rightClipId == rightId
+                    else transition.index == gapIdx
+                }
             }
 
             // Chain xfade/acrossfade for transitions and concat for plain gaps.

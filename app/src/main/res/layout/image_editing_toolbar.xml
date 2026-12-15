@@ -9,15 +9,15 @@
     <LinearLayout
         android:id="@+id/imageRotationSliderRow"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="8dp"
+        android:layout_height="40dp"
+        android:layout_marginHorizontal="8dp"
+        android:layout_marginTop="3dp"
+        android:layout_marginBottom="4dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:background="@drawable/bg_bottom_nav_floating"
-        android:paddingHorizontal="16dp"
-        android:elevation="12dp">
+        android:background="@color/surfaceContainerLow"
+        android:paddingHorizontal="8dp"
+        android:elevation="0dp">
 
         <ImageView
             android:layout_width="24dp"
@@ -39,7 +39,7 @@
 
         <TextView
             android:id="@+id/tvImageRotationValue"
-            android:layout_width="40dp"
+            android:layout_width="36dp"
             android:layout_height="wrap_content"
             android:gravity="end"
             android:text="@string/str_0_1"
@@ -52,15 +52,15 @@
     <LinearLayout
         android:id="@+id/imageOpacitySliderRow"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="8dp"
+        android:layout_height="40dp"
+        android:layout_marginHorizontal="8dp"
+        android:layout_marginTop="3dp"
+        android:layout_marginBottom="4dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:background="@drawable/bg_bottom_nav_floating"
-        android:paddingHorizontal="16dp"
-        android:elevation="12dp"
+        android:background="@color/surfaceContainerLow"
+        android:paddingHorizontal="8dp"
+        android:elevation="0dp"
         android:visibility="gone">
 
         <ImageView
@@ -83,7 +83,7 @@
 
         <TextView
             android:id="@+id/tvImageOpacityValue"
-            android:layout_width="40dp"
+            android:layout_width="36dp"
             android:layout_height="wrap_content"
             android:gravity="end"
             android:text="@string/str_100"
@@ -96,10 +96,10 @@
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="2dp"
         android:scrollbars="none"
-        android:background="@drawable/bg_bottom_nav_docked"
-        android:elevation="12dp"
+        android:background="@color/surfaceContainerHigh"
+        android:elevation="0dp"
         android:clipToOutline="true"
         android:requiresFadingEdge="horizontal"
         android:fadingEdgeLength="32dp"
@@ -110,55 +110,55 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center"
-            android:paddingVertical="8dp"
+            android:paddingVertical="6dp"
             android:paddingHorizontal="8dp">
 
         <!-- Cancel -->
         <LinearLayout
-            android:layout_width="60dp"
+            android:layout_width="56dp"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center">
             <ImageButton
                 android:id="@+id/btnImageCancel"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="@drawable/tool_button_inactive"
                 android:src="@drawable/ic_close_24"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/toolTextInactive" />
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:text="@string/cancel"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:fontFamily="sans-serif-medium"
                 android:textColor="@color/toolTextInactive"/>
         </LinearLayout>
 
         <!-- Duplicate -->
         <LinearLayout
-            android:layout_width="60dp"
+            android:layout_width="56dp"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center">
             <ImageButton
                 android:id="@+id/btnImageDuplicate"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="@drawable/tool_button_inactive"
                 android:src="@drawable/ic_copy_24"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/toolTextInactive" />
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:text="@string/str_duplicate"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:fontFamily="sans-serif-medium"
                 android:textColor="@color/toolTextInactive"/>
         </LinearLayout>
@@ -166,26 +166,26 @@
         <!-- Mirror -->
         <LinearLayout
             android:id="@+id/btnImageMirrorContainer"
-            android:layout_width="60dp"
+            android:layout_width="56dp"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center">
             <ImageButton
                 android:id="@+id/btnImageMirror"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="@drawable/tool_button_inactive"
                 android:src="@drawable/ic_mirror"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/toolTextInactive" />
             <TextView
                 android:id="@+id/tvImageMirror"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:text="Mirror"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:fontFamily="sans-serif-medium"
                 android:textColor="@color/toolTextInactive"/>
         </LinearLayout>
@@ -193,26 +193,26 @@
         <!-- Chroma Key -->
         <LinearLayout
             android:id="@+id/btnImageChromaKeyContainer"
-            android:layout_width="60dp"
+            android:layout_width="56dp"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center">
             <ImageButton
                 android:id="@+id/btnImageChromaKey"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="@drawable/tool_button_inactive"
                 android:src="@drawable/ic_color_lens_24"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/toolTextInactive" />
             <TextView
                 android:id="@+id/tvImageChromaKey"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:text="Chroma Key"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:fontFamily="sans-serif-medium"
                 android:textColor="@color/toolTextInactive"/>
         </LinearLayout>
@@ -220,26 +220,26 @@
         <!-- Opacity -->
         <LinearLayout
             android:id="@+id/btnImageOpacityContainer"
-            android:layout_width="60dp"
+            android:layout_width="56dp"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center">
             <ImageButton
                 android:id="@+id/btnImageOpacity"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="@drawable/tool_button_inactive"
                 android:src="@drawable/ic_opacity_24"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/toolTextInactive" />
             <TextView
                 android:id="@+id/tvImageOpacity"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:text="@string/str_opacity"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:fontFamily="sans-serif-medium"
                 android:textColor="@color/toolTextInactive"/>
         </LinearLayout>
@@ -248,26 +248,26 @@
         <!-- Mask -->
         <LinearLayout
             android:id="@+id/btnImageMaskContainer"
-            android:layout_width="60dp"
+            android:layout_width="56dp"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center">
             <ImageButton
                 android:id="@+id/btnImageMask"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="@drawable/tool_button_inactive"
                 android:src="@drawable/ic_mask_24"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/toolTextInactive" />
             <TextView
                 android:id="@+id/tvImageMask"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:text="Mask"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:fontFamily="sans-serif-medium"
                 android:textColor="@color/toolTextInactive"/>
         </LinearLayout>
@@ -275,27 +275,27 @@
         <!-- Loop -->
         <LinearLayout
             android:id="@+id/btnImageLoopContainer"
-            android:layout_width="60dp"
+            android:layout_width="56dp"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center"
             android:visibility="gone">
             <ImageButton
                 android:id="@+id/btnImageLoop"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="@drawable/tool_button_inactive"
                 android:src="@drawable/ic_loop_24"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/toolTextInactive" />
             <TextView
                 android:id="@+id/tvImageLoop"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:text="@string/str_loop"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:fontFamily="sans-serif-medium"
                 android:textColor="@color/toolTextInactive"/>
         </LinearLayout>
@@ -303,74 +303,74 @@
         <!-- Keyframe -->
         <LinearLayout
             android:id="@+id/btnImageKeyframeContainer"
-            android:layout_width="60dp"
+            android:layout_width="56dp"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center">
             <ImageButton
                 android:id="@+id/btnImageKeyframe"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="@drawable/tool_button_inactive"
                 android:src="@drawable/ic_keyframe_main"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/toolTextInactive" />
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:text="Keyframes"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:fontFamily="sans-serif-medium"
                 android:textColor="@color/toolTextInactive"/>
         </LinearLayout>
 
         <!-- Delete -->
         <LinearLayout
-            android:layout_width="60dp"
+            android:layout_width="56dp"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center">
             <ImageButton
                 android:id="@+id/btnImageDelete"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="@drawable/tool_button_inactive"
                 android:src="@drawable/ic_delete_24"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="#F44336" />
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:text="@string/delete"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:fontFamily="sans-serif-medium"
                 android:textColor="#F44336"/>
         </LinearLayout>
         <!-- Done -->
         <LinearLayout
-            android:layout_width="60dp"
+            android:layout_width="56dp"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center">
             <ImageButton
                 android:id="@+id/btnImageDone"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="@drawable/tool_button_inactive"
                 android:src="@drawable/ic_check_24"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/colorPrimary" />
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:text="@string/done"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:fontFamily="sans-serif-medium"
                 android:textColor="@color/colorPrimary"/>
         </LinearLayout>

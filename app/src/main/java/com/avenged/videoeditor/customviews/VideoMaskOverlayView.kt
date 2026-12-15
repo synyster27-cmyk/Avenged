@@ -37,6 +37,13 @@ class VideoMaskOverlayView @JvmOverloads constructor(
         strokeWidth = 4f
     }
     
+    private val boundaryGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+        pathEffect = android.graphics.DashPathEffect(floatArrayOf(9f, 7f), 0f)
+    }
+
     private val handleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#FF2A6D")
         style = Paint.Style.FILL
@@ -117,8 +124,16 @@ class VideoMaskOverlayView @JvmOverloads constructor(
         canvas.rotate(maskConfig.rotationAngle, cx, cy)
 
         when (maskConfig.shape) {
-            EditOperation.MaskShape.RECTANGLE -> canvas.drawRect(cx - mw/2, cy - mh/2, cx + mw/2, cy + mh/2, maskPaint)
-            EditOperation.MaskShape.ELLIPSE -> canvas.drawOval(cx - mw/2, cy - mh/2, cx + mw/2, cy + mh/2, maskPaint)
+            EditOperation.MaskShape.RECTANGLE -> {
+                val bounds = android.graphics.RectF(cx - mw/2, cy - mh/2, cx + mw/2, cy + mh/2)
+                canvas.drawRect(bounds, maskPaint)
+                canvas.drawRect(bounds, boundaryGlowPaint)
+            }
+            EditOperation.MaskShape.ELLIPSE -> {
+                val bounds = android.graphics.RectF(cx - mw/2, cy - mh/2, cx + mw/2, cy + mh/2)
+                canvas.drawOval(bounds, maskPaint)
+                canvas.drawOval(bounds, boundaryGlowPaint)
+            }
             EditOperation.MaskShape.SPLIT -> canvas.drawLine(-width.toFloat(), cy, width * 2f, cy, maskPaint)
             EditOperation.MaskShape.SHUTTER -> {
                 canvas.drawLine(-width.toFloat(), cy - mh/2, width * 2f, cy - mh/2, maskPaint)
@@ -137,9 +152,23 @@ class VideoMaskOverlayView @JvmOverloads constructor(
             else -> {}
         }
 
-        // Draw mask center handle
-        canvas.drawCircle(cx, cy, 12f, handleFillPaint)
-        canvas.drawCircle(cx, cy, 12f, handleStrokePaint)
+        // High-contrast boundary and large corner handles make the editable bounds obvious.
+        val handleRadius = 10f * resources.displayMetrics.density
+        val halfW = mw / 2f
+        val halfH = mh / 2f
+        if (maskConfig.shape == EditOperation.MaskShape.RECTANGLE || maskConfig.shape == EditOperation.MaskShape.ELLIPSE ||
+            maskConfig.shape == EditOperation.MaskShape.HEART || maskConfig.shape == EditOperation.MaskShape.STAR) {
+            val corners = arrayOf(
+                floatArrayOf(cx - halfW, cy - halfH), floatArrayOf(cx + halfW, cy - halfH),
+                floatArrayOf(cx - halfW, cy + halfH), floatArrayOf(cx + halfW, cy + halfH)
+            )
+            corners.forEach { point ->
+                canvas.drawCircle(point[0], point[1], handleRadius, handleFillPaint)
+                canvas.drawCircle(point[0], point[1], handleRadius, handleStrokePaint)
+            }
+        }
+        canvas.drawCircle(cx, cy, handleRadius * 0.8f, handleFillPaint)
+        canvas.drawCircle(cx, cy, handleRadius * 0.8f, handleStrokePaint)
 
         canvas.restore()
     }

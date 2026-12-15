@@ -9,13 +9,13 @@
     <HorizontalScrollView
         android:id="@+id/colorPickerContainer"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="40dp"
         android:scrollbars="none"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="8dp"
-        android:layout_marginHorizontal="16dp"
-        android:background="@drawable/bg_bottom_nav_floating"
-        android:elevation="12dp"
+        android:layout_marginTop="3dp"
+        android:layout_marginBottom="4dp"
+        android:layout_marginHorizontal="8dp"
+        android:background="@color/surfaceContainerLow"
+        android:elevation="0dp"
         android:visibility="gone">
         <LinearLayout
             android:id="@+id/colorPickerList"
@@ -23,7 +23,7 @@
             android:layout_height="match_parent"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingHorizontal="16dp" />
+            android:paddingHorizontal="8dp" />
     </HorizontalScrollView>
 
     <!-- Format Settings Container -->
@@ -35,10 +35,10 @@
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="2dp"
         android:scrollbars="none"
-        android:background="@drawable/bg_bottom_nav_docked"
-        android:elevation="12dp"
+        android:background="@color/surfaceContainerHigh"
+        android:elevation="0dp"
         android:clipToOutline="true"
         android:requiresFadingEdge="horizontal"
         android:fadingEdgeLength="32dp"
@@ -49,22 +49,22 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center"
-            android:paddingVertical="8dp"
+            android:paddingVertical="6dp"
             android:paddingHorizontal="8dp">
 
             <!-- Cancel -->
             <LinearLayout
-                android:layout_width="60dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center">
                 <ImageButton
                     android:id="@+id/btnTextCancel"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/tool_button_inactive"
                     android:src="@drawable/ic_close_24"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:scaleType="fitCenter"
                     app:tint="@color/toolTextInactive" />
                 <TextView
@@ -72,24 +72,24 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/cancel"
-                    android:textSize="11sp"
+                    android:textSize="10sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/toolTextInactive" />
             </LinearLayout>
 
             <!-- Keyboard -->
             <LinearLayout
-                android:layout_width="60dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center">
                 <ImageButton
                     android:id="@+id/btnTextKeyboardTab"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/tool_button_inactive"
                     android:src="@drawable/ic_keyboard_24"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:scaleType="fitCenter"
                     app:tint="@color/colorPrimary" />
                 <TextView
@@ -97,24 +97,24 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/str_keyboard"
-                    android:textSize="11sp"
+                    android:textSize="10sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/colorPrimary" />
             </LinearLayout>
 
             <!-- Color Palette -->
             <LinearLayout
-                android:layout_width="60dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center">
                 <ImageButton
                     android:id="@+id/btnTextPaletteTab"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/tool_button_inactive"
                     android:src="@drawable/ic_palette_24"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:scaleType="fitCenter"
                     app:tint="@color/toolTextInactive" />
                 <TextView
@@ -122,24 +122,24 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/str_color"
-                    android:textSize="11sp"
+                    android:textSize="10sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/toolTextInactive" />
             </LinearLayout>
 
             <!-- Format Settings -->
             <LinearLayout
-                android:layout_width="60dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center">
                 <ImageButton
                     android:id="@+id/btnTextFormatTab"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/tool_button_inactive"
                     android:src="@drawable/ic_format_24"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:scaleType="fitCenter"
                     app:tint="@color/toolTextInactive" />
                 <TextView
@@ -147,24 +147,24 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="Format"
-                    android:textSize="11sp"
+                    android:textSize="10sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/toolTextInactive" />
             </LinearLayout>
 
             <!-- Duplicate -->
             <LinearLayout
-                android:layout_width="60dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center">
                 <ImageButton
                     android:id="@+id/btnTextDuplicate"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/tool_button_inactive"
                     android:src="@drawable/ic_copy_24"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:scaleType="fitCenter"
                     app:tint="@color/toolTextInactive" />
                 <TextView
@@ -172,7 +172,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/str_duplicate"
-                    android:textSize="11sp"
+                    android:textSize="10sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/toolTextInactive" />
             </LinearLayout>
@@ -180,17 +180,17 @@
             <!-- Keyframes -->
             <LinearLayout
                 android:id="@+id/btnTextKeyframeContainer"
-                android:layout_width="60dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center">
                 <ImageButton
                     android:id="@+id/btnTextKeyframe"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/tool_button_inactive"
                     android:src="@drawable/ic_keyframe_main"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:scaleType="fitCenter"
                     app:tint="@color/toolTextInactive" />
                 <TextView
@@ -198,24 +198,24 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="Keyframes"
-                    android:textSize="11sp"
+                    android:textSize="10sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/toolTextInactive" />
             </LinearLayout>
 
             <!-- Delete -->
             <LinearLayout
-                android:layout_width="60dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center">
                 <ImageButton
                     android:id="@+id/btnTextDelete"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/tool_button_inactive"
                     android:src="@drawable/ic_delete_24"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:scaleType="fitCenter"
                     app:tint="#F44336" />
                 <TextView
@@ -223,24 +223,24 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/delete"
-                    android:textSize="11sp"
+                    android:textSize="10sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="#F44336" />
             </LinearLayout>
 
             <!-- Done -->
             <LinearLayout
-                android:layout_width="60dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center">
                 <ImageButton
                     android:id="@+id/btnTextDone"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/tool_button_inactive"
                     android:src="@drawable/ic_check_24"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:scaleType="fitCenter"
                     app:tint="@color/colorPrimary" />
                 <TextView
@@ -248,7 +248,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/done"
-                    android:textSize="11sp"
+                    android:textSize="10sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/colorPrimary" />
             </LinearLayout>

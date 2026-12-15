@@ -14,7 +14,11 @@ data class VideoProject(
     val scrubProxyUri: Uri? = null,
     val operations: List<EditOperation> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
-    val lastModifiedAt: Long = System.currentTimeMillis()
+    val lastModifiedAt: Long = System.currentTimeMillis(),
+    /** Stable identity for the original source clip across timeline reorder operations. */
+    val mainClipId: String = java.util.UUID.randomUUID().toString(),
+    /** Ordered stable clip IDs; null/empty means legacy source-first order. */
+    val sequenceOrder: List<String>? = null
 ) : Serializable {
     
     /**
@@ -96,7 +100,11 @@ data class EditRecipe(
     val scrubProxyUri: Uri? = null,
     val operations: List<EditOperation> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
-    val lastModifiedAt: Long = System.currentTimeMillis()
+    val lastModifiedAt: Long = System.currentTimeMillis(),
+    /** Stable identity for the original source clip, persisted with the edit recipe. */
+    val mainClipId: String = java.util.UUID.randomUUID().toString(),
+    /** Persisted timeline order; null/empty keeps legacy source-first order. */
+    val sequenceOrder: List<String>? = null
 ) : Serializable {
     
     /**
@@ -109,7 +117,9 @@ data class EditRecipe(
             scrubProxyUri = scrubProxyUri,
             operations = operations,
             createdAt = createdAt,
-            lastModifiedAt = lastModifiedAt
+            lastModifiedAt = lastModifiedAt,
+            mainClipId = mainClipId,
+            sequenceOrder = sequenceOrder
         )
     }
     
@@ -125,7 +135,9 @@ data class EditRecipe(
                 scrubProxyUri = project.scrubProxyUri,
                 operations = project.operations,
                 createdAt = project.createdAt,
-                lastModifiedAt = project.lastModifiedAt
+                lastModifiedAt = project.lastModifiedAt,
+                mainClipId = project.mainClipId,
+                sequenceOrder = project.sequenceOrder
             )
         }
     }

@@ -10,26 +10,26 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:layout_marginTop="6dp"
-        android:background="@drawable/bg_bottom_nav_docked"
+        android:layout_marginTop="2dp"
+        android:background="@color/surfaceContainerHigh"
         android:paddingTop="12dp"
         android:paddingBottom="12dp"
-        android:elevation="12dp">
+        android:elevation="0dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingHorizontal="16dp">
+            android:paddingHorizontal="8dp">
 
             <ImageButton
                 android:id="@+id/btnKeyframeCancel"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_close_24"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/activeTool" />
 
@@ -52,22 +52,22 @@
             <!-- Add/Remove Keyframe Button -->
             <ImageButton
                 android:id="@+id/btnKeyframeAction"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:layout_marginEnd="4dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_keyframe_add"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/activeTool" />
 
             <ImageButton
                 android:id="@+id/btnKeyframeDone"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_check_24"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/activeTool" />
         </LinearLayout>
@@ -78,8 +78,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingHorizontal="24dp"
-            android:layout_marginTop="8dp"
+            android:paddingHorizontal="8dp"
+            android:layout_marginTop="3dp"
             android:visibility="gone">
 
             <RelativeLayout

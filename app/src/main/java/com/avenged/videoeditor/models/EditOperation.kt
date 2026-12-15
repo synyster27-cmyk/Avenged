@@ -232,7 +232,9 @@ sealed class EditOperation : Serializable {
         val isReversed: Boolean = false,
         val isMirrored: Boolean = false,
         val maskConfig: MaskConfig = MaskConfig(),
-        val isImage: Boolean = false
+        val isImage: Boolean = false,
+        /** Persistent identity used to keep clip-specific edits attached during reordering. */
+        val clipId: String = java.util.UUID.randomUUID().toString()
     ) : Serializable {
         val trimmedDurationMs: Long
             get() = ((trimEndMs - trimStartMs) / speed).toLong()
@@ -277,7 +279,10 @@ sealed class EditOperation : Serializable {
         val index: Int,
         @SerializedName("transitionType") val type: String,
         val durationMs: Long = 1000L,
-        val id: String = System.nanoTime().toString()
+        val id: String = System.nanoTime().toString(),
+        /** Stable identities of the adjacent clips this transition connects. */
+        val leftClipId: String? = null,
+        val rightClipId: String? = null
     ) : EditOperation()
 
     /**
@@ -286,7 +291,9 @@ sealed class EditOperation : Serializable {
     data class MuteClip(
         val index: Int,
         val isMuted: Boolean,
-        val id: String = System.nanoTime().toString()
+        val id: String = System.nanoTime().toString(),
+        /** Stable target identity; index is retained for backwards compatibility. */
+        val clipId: String? = null
     ) : EditOperation()
 
     /**
@@ -295,7 +302,9 @@ sealed class EditOperation : Serializable {
     data class ColorFilter(
         val index: Int,
         val filterName: String,
-        val id: String = System.nanoTime().toString()
+        val id: String = System.nanoTime().toString(),
+        /** Stable target identity; index is retained for backwards compatibility. */
+        val clipId: String? = null
     ) : EditOperation()
 
     
@@ -384,7 +393,9 @@ sealed class EditOperation : Serializable {
         val exposure: Int = 0,
         val sharpen: Int = 0,
         val vignette: Int = 0,
-        val id: String = System.nanoTime().toString()
+        val id: String = System.nanoTime().toString(),
+        /** Stable target identity; index is retained for backwards compatibility. */
+        val clipId: String? = null
     ) : EditOperation() {
         fun isDefault(): Boolean {
             return brightness == 0 &&

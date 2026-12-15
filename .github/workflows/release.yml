@@ -43,15 +43,16 @@ jobs:
           alias: ${{ secrets.KEY_ALIAS }}
           keyStorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
           keyPassword: ${{ secrets.KEY_PASSWORD }}
-      - name: Rename signed APKs
+      - name: Prepare universal signed APK
         run: |
           mkdir -p release-artifacts
-          for apk in app/build/outputs/apk/release/app-*-release-unsigned-signed.apk; do
-            [ -f "$apk" ] || continue
-            name=$(basename "$apk")
-            arch=$(printf '%s' "$name" | sed -E 's/^app-(.+)-release-unsigned-signed\.apk$/\1/')
-            cp "$apk" "release-artifacts/LibreCuts-${arch}.apk"
-          done
+          signed_apk=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*-unsigned-signed.apk' -print -quit)
+          if [ -z "$signed_apk" ]; then
+            echo "Signed APK not found" >&2
+            find app/build/outputs/apk/release -maxdepth 1 -type f -print
+            exit 1
+          fi
+          cp "$signed_apk" release-artifacts/Avenged-universal-release.apk
           ls -lh release-artifacts/
       - uses: softprops/action-gh-release@v3
         if: github.ref_type == 'tag'

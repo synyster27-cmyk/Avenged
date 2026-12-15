@@ -10,25 +10,25 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:layout_marginTop="6dp"
-        android:background="@drawable/bg_bottom_nav_docked"
-        android:paddingVertical="16dp"
-        android:elevation="12dp">
+        android:layout_marginTop="2dp"
+        android:background="@color/surfaceContainerHigh"
+        android:paddingVertical="6dp"
+        android:elevation="0dp">
 
         <RelativeLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            android:paddingHorizontal="24dp">
+            android:layout_marginBottom="4dp"
+            android:paddingHorizontal="8dp">
 
             <ImageButton
                 android:id="@+id/btnCloseSheet"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:layout_alignParentStart="true"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_close_24"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/activeTool" />
 
@@ -44,12 +44,12 @@
 
             <ImageButton
                 android:id="@+id/btnCropDone"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:layout_alignParentEnd="true"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_check_24"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:tint="@color/activeTool" />
         </RelativeLayout>
@@ -67,11 +67,11 @@
                 android:gravity="center_horizontal"
                 android:layout_gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="24dp">
+                android:paddingHorizontal="8dp">
 
                 <LinearLayout
                     android:id="@+id/frameAspectRatio1"
-                    android:layout_width="60dp"
+                    android:layout_width="56dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="12dp"
                     android:gravity="center"
@@ -79,7 +79,7 @@
                     <FrameLayout
                         android:id="@+id/bg16_9"
                         android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_height="40dp"
                         android:background="@drawable/bg_aspect_ratio_item">
                         <ImageView
                             android:id="@+id/ic16_9"
@@ -93,15 +93,15 @@
                         android:id="@+id/txt16_9"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="3dp"
                         android:text="@string/str_16_9"
                         android:textColor="@color/toolTextInactive"
-                        android:textSize="11sp" />
+                        android:textSize="10sp" />
                 </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/frameAspectRatio2"
-                    android:layout_width="60dp"
+                    android:layout_width="56dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="12dp"
                     android:gravity="center"
@@ -109,7 +109,7 @@
                     <FrameLayout
                         android:id="@+id/bg9_16"
                         android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_height="40dp"
                         android:background="@drawable/bg_aspect_ratio_item">
                         <ImageView
                             android:id="@+id/ic9_16"
@@ -123,15 +123,15 @@
                         android:id="@+id/txt9_16"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="3dp"
                         android:text="@string/str_9_16"
                         android:textColor="@color/toolTextInactive"
-                        android:textSize="11sp" />
+                        android:textSize="10sp" />
                 </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/frameAspectRatio3"
-                    android:layout_width="60dp"
+                    android:layout_width="56dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="12dp"
                     android:gravity="center"
@@ -139,7 +139,7 @@
                     <FrameLayout
                         android:id="@+id/bg1_1"
                         android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_height="40dp"
                         android:background="@drawable/bg_aspect_ratio_item">
                         <ImageView
                             android:id="@+id/ic1_1"
@@ -153,22 +153,22 @@
                         android:id="@+id/txt1_1"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="3dp"
                         android:text="@string/str_1_1"
                         android:textColor="@color/toolTextInactive"
-                        android:textSize="11sp" />
+                        android:textSize="10sp" />
                 </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/frameAspectRatioCustom"
-                    android:layout_width="60dp"
+                    android:layout_width="56dp"
                     android:layout_height="wrap_content"
                     android:gravity="center"
                     android:orientation="vertical">
                     <FrameLayout
                         android:id="@+id/bgCustom"
                         android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_height="40dp"
                         android:background="@drawable/bg_aspect_ratio_item">
                         <ImageView
                             android:id="@+id/icCustom"
@@ -182,10 +182,10 @@
                         android:id="@+id/txtCustom"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="3dp"
                         android:text="@string/str_custom"
                         android:textColor="@color/toolTextInactive"
-                        android:textSize="11sp" />
+                        android:textSize="10sp" />
                 </LinearLayout>
 
             </LinearLayout>

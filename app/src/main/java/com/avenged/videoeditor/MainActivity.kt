@@ -129,6 +129,21 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        // Offer recovery of the most recent automatically saved editing session.
+        val savedDraft = com.avenged.videoeditor.utils.ProjectDraftStore.load(this)
+        if (savedDraft != null) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Continue editing?")
+                .setMessage("A saved editing session for ${savedDraft.projectName} is available.")
+                .setPositiveButton("Continue") { _, _ ->
+                    startActivity(Intent(this, VideoEditingActivity::class.java).apply {
+                        putExtra("USE_LOCAL_DRAFT", true)
+                    })
+                }
+                .setNegativeButton("Later", null)
+                .show()
+        }
+
         binding.btnImport.setBounceClickListener {
             Log.d("ButtonClick", "Launching video selection.")
             selectVideo()

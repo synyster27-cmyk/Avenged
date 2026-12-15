@@ -84,7 +84,9 @@ class TrackTrimView @JvmOverloads constructor(
     
     private val rectF = RectF()
     private val thumbnailRectF = RectF()
-    private val handleWidth = 24f
+    // Visible handle width remains compact; touch hit area is intentionally much larger.
+    private val handleWidth = 24f * resources.displayMetrics.density
+    private val handleHitRadius = 24f * resources.displayMetrics.density
 
     private var dragTarget = DragTarget.NONE
     private var lastTouchX = 0f
@@ -353,25 +355,28 @@ class TrackTrimView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 lastTouchX = event.x
                 downTouchX = event.x
-                dragTarget = if (isTrimEnabled) {
-                    when {
-                        event.x >= startX - 30f && event.x <= startX + handleWidth + 30f -> DragTarget.LEFT
-                        event.x >= endX - handleWidth - 30f && event.x <= endX + 30f -> DragTarget.RIGHT
-                        event.x > startX + handleWidth && event.x < endX - handleWidth -> DragTarget.CENTER
-                        else -> DragTarget.NONE
-                    }
-                } else {
-                    if (event.x >= startX && event.x <= endX) DragTarget.CENTER else DragTarget.NONE
+                dragTarget = when {
+                    // The clip edges get generous, density-aware hit targets for reliable trimming.
+                    isTrimEnabled && event.x >= startX - handleHitRadius &&
+                        event.x <= startX + handleWidth + handleHitRadius -> DragTarget.LEFT
+                    isTrimEnabled && event.x >= endX - handleWidth - handleHitRadius &&
+                        event.x <= endX + handleHitRadius -> DragTarget.RIGHT
+                    event.x >= startX && event.x <= endX -> DragTarget.CENTER
+                    else -> DragTarget.NONE
                 }
                 isDraggingHandle = isTrimEnabled && (dragTarget == DragTarget.LEFT || dragTarget == DragTarget.RIGHT)
                 if (dragTarget != DragTarget.NONE) {
                     parent?.requestDisallowInterceptTouchEvent(true)
-                    onDragStateChanged?.invoke(true)
+                    if (dragTarget == DragTarget.LEFT || dragTarget == DragTarget.RIGHT) {
+                        onDragStateChanged?.invoke(true)
+                    }
                 }
                 return dragTarget != DragTarget.NONE
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!isTrimEnabled) return true
+                // Dragging the body is reserved for the existing long-press clip-reorder
+                // gesture. Only the left/right handles may change trim values.
+                if (!isTrimEnabled || dragTarget == DragTarget.CENTER) return true
                 val dx = event.x - lastTouchX
                 val dtMs = (dx * msPerPixel).toLong()
 
@@ -423,14 +428,16 @@ class TrackTrimView @JvmOverloads constructor(
                     } else {
                         if (!wasDrag && dragTarget == DragTarget.CENTER && event.action == MotionEvent.ACTION_UP) {
                             onTrackClicked?.invoke()
-                        } else if (wasDrag) {
+                        } else if (wasDrag && (dragTarget == DragTarget.LEFT || dragTarget == DragTarget.RIGHT)) {
                             onTrimChanged?.invoke(startTimeMs, endTimeMs, dragTarget)
                         }
                     }
                     dragTarget = DragTarget.NONE
                     isDraggingHandle = false
                     parent?.requestDisallowInterceptTouchEvent(false)
-                    onDragStateChanged?.invoke(false)
+                    if (dragTarget == DragTarget.LEFT || dragTarget == DragTarget.RIGHT) {
+                        onDragStateChanged?.invoke(false)
+                    }
                 }
                 return true
             }

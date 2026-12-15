@@ -63,6 +63,7 @@ import com.avenged.videoeditor.models.VideoProject
 import com.avenged.videoeditor.models.TextPosition
 import com.avenged.videoeditor.models.id
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import com.avenged.videoeditor.services.FFmpegRenderEngine
 import com.avenged.videoeditor.utils.ErrorCode
 
@@ -438,6 +439,11 @@ class VideoEditingActivity : AppCompatActivity() {
     // Video layer selection state
     private var selectedVideoIndex: Int? = null
     private var videoEditingToolbar: View? = null
+    // Trim edits are staged until the user explicitly applies them.
+    private var isInlineTrimEditing = false
+    private var trimDraftClipId: String? = null
+    private var trimDraftOriginal: Pair<Long, Long>? = null
+    private var trimDraftValues: Pair<Long, Long>? = null
     private var audioEditingToolbar: View? = null
     private var backgroundEditingToolbar: View? = null
     private var speedEditingToolbar: View? = null
@@ -547,6 +553,24 @@ class VideoEditingActivity : AppCompatActivity() {
         // Initialize ViewModel and engine
         viewModel = ViewModelProvider(this).get(VideoEditingViewModel::class.java)
         ffmpegEngine = FFmpegRenderEngine(this)
+        // Keep a private recovery draft updated as edits change. This is independent
+        // of the optional user-managed .lcprj export.
+        lifecycleScope.launch {
+            viewModel.project.collectLatest { project ->
+                if (project != null) {
+                    // Debounce rapid slider/drag updates, then persist the newest complete snapshot.
+                    kotlinx.coroutines.delay(700)
+                    val latest = viewModel.project.value ?: return@collectLatest
+                    val saved = withContext(Dispatchers.IO) {
+                        com.avenged.videoeditor.utils.ProjectDraftStore.save(
+                            applicationContext,
+                            com.avenged.videoeditor.models.EditRecipe.fromVideoProject(latest.sourceName, latest)
+                        )
+                    }
+                    if (!saved) Log.w(TAG, "Automatic recovery checkpoint could not be written")
+                }
+            }
+        }
         
         androidx.localbroadcastmanager.content.LocalBroadcastManager.getInstance(this).registerReceiver(
             exportReceiver,
@@ -1395,6 +1419,7 @@ class VideoEditingActivity : AppCompatActivity() {
         videoEditingToolbar = try {
             findViewById<View>(R.id.videoEditingToolbar)?.also { toolbar ->
                 toolbar.findViewById<ImageButton>(R.id.btnVideoCancel)?.setBounceClickListener {
+                    clearInlineTrimDraft()
                     selectedVideoIndex = null
                     viewModel.project.value?.let { renderTracks(it) }
                     exitVideoEditingMode()
@@ -1403,13 +1428,53 @@ class VideoEditingActivity : AppCompatActivity() {
                     splitSelectedVideo()
                 }
                 toolbar.findViewById<ImageButton>(R.id.btnVideoTrim)?.setBounceClickListener {
-                    selectedVideoIndex?.let { index ->
-                        val items = getSequenceItems()
-                        if (index >= 0 && index < items.size) {
-                            showVideoSegmentTrimDialog(index, items[index])
+                    // Trimming is performed directly on the selected clip in the main timeline.
+                    // Selecting the clip exposes its left/right trim handles; no separate sheet
+                    // or second set of trim controls is opened.
+                    val index = selectedVideoIndex
+                    val items = getSequenceItems()
+                    if (index != null && index in items.indices) {
+                        val item = items[index]
+                        if (!isInlineTrimEditing || trimDraftClipId != item.clipId) {
+                            isInlineTrimEditing = true
+                            trimDraftClipId = item.clipId
+                            trimDraftOriginal = item.trimStartMs to item.trimEndMs
+                            trimDraftValues = trimDraftOriginal
                         }
+                        updateInlineTrimControls()
+                        viewModel.project.value?.let { renderTracks(it) }
+                        timelineHorizontalScroll.post {
+                            val target = activeSegmentViews.getOrNull(index) ?: return@post
+                            val targetLeft = target.left
+                            val targetRight = target.right
+                            val viewportLeft = timelineHorizontalScroll.scrollX
+                            val viewportRight = viewportLeft + timelineHorizontalScroll.width
+                            when {
+                                targetLeft < viewportLeft -> timelineHorizontalScroll.smoothScrollTo(targetLeft, 0)
+                                targetRight > viewportRight -> timelineHorizontalScroll.smoothScrollTo(
+                                    (targetRight - timelineHorizontalScroll.width).coerceAtLeast(0), 0
+                                )
+                            }
+                        }
+                        Toast.makeText(this@VideoEditingActivity, "Drag the clip's left or right edge on the timeline to trim", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this@VideoEditingActivity, "Select a clip on the timeline first", Toast.LENGTH_SHORT).show()
                     }
                 }
+                toolbar.findViewById<View>(R.id.btnVideoTrimApply)?.setOnClickListener {
+                    val clipId = trimDraftClipId
+                    val values = trimDraftValues
+                    if (clipId != null && values != null) {
+                        viewModel.updateClipTrimById(clipId, values.first, values.second)
+                    }
+                    clearInlineTrimDraft()
+                    viewModel.project.value?.let { renderTracks(it) }
+                }
+                toolbar.findViewById<View>(R.id.btnVideoTrimDiscard)?.setOnClickListener {
+                    clearInlineTrimDraft()
+                    viewModel.project.value?.let { renderTracks(it) }
+                }
+
                 toolbar.findViewById<ImageButton>(R.id.btnVideoDelete)?.setBounceClickListener {
                     MaterialAlertDialogBuilder(this@VideoEditingActivity)
                         .setTitle("Delete Clip")
@@ -1928,7 +1993,7 @@ class VideoEditingActivity : AppCompatActivity() {
                 viewModel.project.value?.let { renderTracks(it) }
                 findViewById<View>(R.id.videoEditingToolbar)?.let { toolbar ->
                     updateVideoMuteButtonState(toolbar, index)
-                    val muted = viewModel.project.value?.operations?.filterIsInstance<EditOperation.MuteClip>()?.find { it.index == index }?.isMuted == true
+                    val muted = viewModel.project.value?.operations?.filterIsInstance<EditOperation.MuteClip>()?.find { if (it.clipId != null) it.clipId == timelineClipIdAt(index) else it.index == index }?.isMuted == true
                     findViewById<ImageButton>(R.id.btnCoreMute)?.setImageResource(if (muted) R.drawable.ic_volume_off_24 else R.drawable.ic_volume_up_24)
                 }
             }
@@ -3486,6 +3551,34 @@ class VideoEditingActivity : AppCompatActivity() {
         setActiveToolButton(0)
     }
 
+    private fun formatTimelineTime(timeMs: Long): String {
+        val safeMs = timeMs.coerceAtLeast(0L)
+        val totalSeconds = safeMs / 1000L
+        val minutes = totalSeconds / 60L
+        val seconds = totalSeconds % 60L
+        val tenths = (safeMs % 1000L) / 100L
+        return String.format(java.util.Locale.US, "%02d:%02d.%d", minutes, seconds, tenths)
+    }
+
+    private fun clearInlineTrimDraft() {
+        isInlineTrimEditing = false
+        trimDraftClipId = null
+        trimDraftOriginal = null
+        trimDraftValues = null
+        updateInlineTrimControls()
+    }
+
+    private fun updateInlineTrimControls() {
+        videoEditingToolbar?.findViewById<View>(R.id.videoTrimActionGroup)?.visibility =
+            if (isInlineTrimEditing) View.VISIBLE else View.GONE
+        videoEditingToolbar?.findViewById<View>(R.id.btnVideoTrim)?.visibility =
+            if (isInlineTrimEditing) View.GONE else View.VISIBLE
+        val values = trimDraftValues
+        videoEditingToolbar?.findViewById<TextView>(R.id.tvVideoTrimDraft)?.text = if (values != null) {
+            "${formatTimelineTime(values.first)} – ${formatTimelineTime(values.second)}  ·  ${formatTimelineTime((values.second - values.first).coerceAtLeast(0L))}"
+        } else ""
+    }
+
     private fun enterVideoEditingMode() {
         closeActiveEditingModes()
         viewModel.selectOperation(null)
@@ -3614,6 +3707,7 @@ class VideoEditingActivity : AppCompatActivity() {
     }
 
     private fun exitVideoEditingMode() {
+        clearInlineTrimDraft()
         videoEditingToolbar?.visibility = View.GONE
         editingControlsWrapper.visibility = View.VISIBLE
         setActiveToolButton(0)
@@ -3950,7 +4044,7 @@ class VideoEditingActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     showLoading("Resetting speed...")
                     val outputFileName = "proxy_reverse_${System.currentTimeMillis()}.mp4"
-                    val outputFilePath = java.io.File(cacheDir, outputFileName).absolutePath
+                    val outputFilePath = createReverseProxyOutputPath(outputFileName)
                     val result = ffmpegEngine.reverseVideo(
                         sourceFilePath = getFilePathFromUri(item.uri) ?: "",
                         startMs = item.trimStartMs,
@@ -3999,7 +4093,7 @@ class VideoEditingActivity : AppCompatActivity() {
                 if (item.isReversed) {
                     showLoading("Reversing speed-adjusted video...")
                     val reverseFileName = "proxy_reverse_${System.currentTimeMillis()}.mp4"
-                    val reverseFilePath = java.io.File(cacheDir, reverseFileName).absolutePath
+                    val reverseFilePath = createReverseProxyOutputPath(reverseFileName)
                     val speedProxyPath = result.outputPath
 
                     val durationMs = ((item.trimEndMs - item.trimStartMs) / speed).toLong()
@@ -4041,6 +4135,12 @@ class VideoEditingActivity : AppCompatActivity() {
         }
     }
 
+    /** Stores generated reverse proxies outside cacheDir so Android cache cleanup cannot invalidate a saved project. */
+    private fun createReverseProxyOutputPath(fileName: String): String {
+        val reverseDir = java.io.File(filesDir, "reverse_media").apply { mkdirs() }
+        return java.io.File(reverseDir, fileName).absolutePath
+    }
+
     private fun reverseVideoSegment(index: Int, item: com.avenged.videoeditor.models.EditOperation.MergeItem) {
         if (item.isReversed) {
             // Un-reverse the clip
@@ -4063,7 +4163,7 @@ class VideoEditingActivity : AppCompatActivity() {
         lifecycleScope.launch {
             showLoading("Reversing video...")
             val outputFileName = "proxy_reverse_${System.currentTimeMillis()}.mp4"
-            val outputFilePath = java.io.File(cacheDir, outputFileName).absolutePath
+            val outputFilePath = createReverseProxyOutputPath(outputFileName)
 
             val sourceFilePath: String
             val startMs: Long
@@ -4451,7 +4551,7 @@ class VideoEditingActivity : AppCompatActivity() {
                 selectedVideoUris.mapNotNull { uri ->
                     if (isImageUri(uri)) {
                         val ext = if (uri.path?.endsWith(".png", true) == true) ".png" else ".jpg"
-                        val cachedFile = copyContentUriToTempFile(uri, "merge_image", ext)
+                        val cachedFile = copyContentUriToTempFile(uri, "merge_image", ext)?.let { persistProjectMedia(it, "merge_image", ext) ?: it }
                         val itemUri = if (cachedFile != null) Uri.fromFile(cachedFile) else uri
                         com.avenged.videoeditor.models.EditOperation.MergeItem(
                             uri = itemUri,
@@ -4461,7 +4561,7 @@ class VideoEditingActivity : AppCompatActivity() {
                             isImage = true
                         )
                     } else {
-                        val tempFile = copyContentUriToTempFile(uri, "merge_video", ".mp4")
+                        val tempFile = copyContentUriToTempFile(uri, "merge_video", ".mp4")?.let { persistProjectMedia(it, "merge_video", ".mp4") ?: it }
                         if (tempFile != null) {
                             val tempUri = Uri.fromFile(tempFile)
                             val duration = try {
@@ -4525,12 +4625,16 @@ class VideoEditingActivity : AppCompatActivity() {
         
         lifecycleScope.launch {
             val projectSourcePath = getFilePathFromUri(uri)
+            var durableSourceUri = uri
             if (projectSourcePath != null) {
-                tempInputFile = File(projectSourcePath)
-                videoFileName = tempInputFile.name
+                val sourceFile = File(projectSourcePath)
+                val durableFile = persistProjectMedia(sourceFile, "main_source", getExtensionFromUri(uri) ?: ".mp4")
+                tempInputFile = durableFile ?: sourceFile
+                videoFileName = sourceFile.name
+                if (durableFile != null) durableSourceUri = Uri.fromFile(durableFile)
             }
-            
-            viewModel.initializeProject(uri, videoFileName)
+
+            viewModel.initializeProject(durableSourceUri, videoFileName)
             initializeVideoData()
         }
     }
@@ -5131,7 +5235,19 @@ class VideoEditingActivity : AppCompatActivity() {
 
     private fun setupExoPlayer() {
         val projectUri = intent.getParcelableExtra<Uri>("PROJECT_URI")
-        if (projectUri != null) {
+        val useLocalDraft = intent.getBooleanExtra("USE_LOCAL_DRAFT", false)
+        if (useLocalDraft) {
+            try {
+                val recipe = com.avenged.videoeditor.utils.ProjectDraftStore.load(this)
+                    ?: throw IllegalStateException("No recoverable project draft was found")
+                val project = recipe.toVideoProject()
+                viewModel.loadProject(project)
+                videoUri = project.sourceUri
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to restore local project draft", e)
+                Toast.makeText(this, "Could not restore the saved edit", Toast.LENGTH_LONG).show()
+            }
+        } else if (projectUri != null) {
             try {
                 contentResolver.takePersistableUriPermission(
                     projectUri,
@@ -5253,9 +5369,15 @@ class VideoEditingActivity : AppCompatActivity() {
             })
 
             initializeVideoData()
-            if (projectUri == null) {
+            if (projectUri == null && !useLocalDraft) {
                 val displayName = videoUri!!.lastPathSegment ?: "video"
-                viewModel.initializeProject(videoUri!!, displayName)
+                // initializeVideoData has copied content:// media into cache for decoding.
+                // Keep a durable app-private copy as the project source so the draft survives cache cleanup.
+                val durableSource = if (::tempInputFile.isInitialized) {
+                    persistProjectMedia(tempInputFile, "main_source", getExtensionFromUri(videoUri!!) ?: ".mp4")
+                } else null
+                val savedSourceUri = durableSource?.let { Uri.fromFile(it) } ?: videoUri!!
+                viewModel.initializeProject(savedSourceUri, displayName)
             }
         }
     }
@@ -5315,12 +5437,22 @@ class VideoEditingActivity : AppCompatActivity() {
             proxyUri = proxyUri,
             scrubProxyUri = viewModel.project.value?.scrubProxyUri,
             maskConfig = maskConfig,
-            isImage = isMainImg
+            isImage = isMainImg,
+            clipId = viewModel.project.value?.mainClipId ?: "main"
         ))
         
         val mergeOp = viewModel.project.value?.operations?.filterIsInstance<com.avenged.videoeditor.models.EditOperation.Merge>()?.firstOrNull()
-        if (mergeOp != null) {
-            items.addAll(mergeOp.items)
+        if (mergeOp != null) items.addAll(mergeOp.items)
+
+        // Resolve a single sequence for the timeline and ExoPlayer. Legacy projects
+        // without order metadata retain their previous original-first ordering.
+        val savedOrder = viewModel.project.value?.sequenceOrder.orEmpty()
+        if (savedOrder.isNotEmpty()) {
+            val byId = items.associateBy { it.clipId }
+            val ordered = savedOrder.mapNotNull { byId[it] }.toMutableList()
+            val included = ordered.mapTo(HashSet()) { it.clipId }
+            items.filterNot { it.clipId in included }.forEach { ordered.add(it) }
+            return ordered
         }
         return items
     }
@@ -5342,10 +5474,13 @@ class VideoEditingActivity : AppCompatActivity() {
     private var lastAppliedFilterName: String? = null
     private var lastAppliedAdjust: com.avenged.videoeditor.models.EditOperation.Adjust? = null
 
+    /** Stable identity for a clip in the currently displayed timeline order. */
+    private fun timelineClipIdAt(index: Int): String? = getSequenceItems().getOrNull(index)?.clipId
+
     private fun applyColorFilterToPlayer(filterName: String) {
         val idx = selectedVideoIndex ?: 0
         val activeAdjust = viewModel.project.value?.operations?.filterIsInstance<com.avenged.videoeditor.models.EditOperation.Adjust>()
-            ?.find { it.index == idx }
+            ?.find { if (it.clipId != null) it.clipId == timelineClipIdAt(idx) else it.index == idx }
         applyColorFilterAndAdjustToPlayer(filterName, activeAdjust)
     }
 
@@ -5544,9 +5679,9 @@ class VideoEditingActivity : AppCompatActivity() {
                 accumulatedStartMs += item.trimmedDurationMs
             }
             val activeFilterName = viewModel.project.value?.operations?.filterIsInstance<com.avenged.videoeditor.models.EditOperation.ColorFilter>()
-                ?.find { it.index == activeClipIndex }?.filterName ?: "none"
+                ?.find { if (it.clipId != null) it.clipId == timelineClipIdAt(activeClipIndex) else it.index == activeClipIndex }?.filterName ?: "none"
             val activeAdjust = viewModel.project.value?.operations?.filterIsInstance<com.avenged.videoeditor.models.EditOperation.Adjust>()
-                ?.find { it.index == activeClipIndex }
+                ?.find { if (it.clipId != null) it.clipId == timelineClipIdAt(activeClipIndex) else it.index == activeClipIndex }
             applyColorFilterAndAdjustToPlayer(activeFilterName, activeAdjust)
             
             if (activeClipIndex >= 0 && activeClipIndex < sequenceItems.size) {
@@ -5592,7 +5727,13 @@ class VideoEditingActivity : AppCompatActivity() {
                 var accumBoundaryMs = 0L
                 for (i in 0 until sequenceItems.size - 1) {
                     accumBoundaryMs += sequenceItems[i].trimmedDurationMs
-                    val transOp = transitionOps.find { it.index == i }
+                    val leftId = sequenceItems[i].clipId
+                    val rightId = sequenceItems[i + 1].clipId
+                    val transOp = transitionOps.find {
+                        if (it.leftClipId != null && it.rightClipId != null)
+                            it.leftClipId == leftId && it.rightClipId == rightId
+                        else it.index == i
+                    }
                     if (transOp != null && transOp.type.lowercase() != "none") {
                         val windowMs = 1000L
                         val halfWindow = windowMs / 2
@@ -6045,7 +6186,7 @@ class VideoEditingActivity : AppCompatActivity() {
                         .build()
                     
                     val isClipMuted = viewModel.project.value?.operations?.filterIsInstance<com.avenged.videoeditor.models.EditOperation.MuteClip>()
-                        ?.find { it.index == index }?.isMuted ?: false
+                        ?.find { if (it.clipId != null) it.clipId == timelineClipIdAt(index) else it.index == index }?.isMuted ?: false
 
                     videoSourceForChunk = if (item.isImage || isImageUri(item.uri)) {
                         com.google.android.exoplayer2.source.SilenceMediaSource(chunkDurationMs * 1000L)
@@ -6170,6 +6311,9 @@ class VideoEditingActivity : AppCompatActivity() {
         val transitionViewsToLayout = mutableListOf<Pair<View, FrameLayout.LayoutParams>>()
 
         sequenceItems.forEachIndexed { index, item ->
+            val draft = if (isInlineTrimEditing && trimDraftClipId == item.clipId) trimDraftValues else null
+            val displayTrimStartMs = draft?.first ?: item.trimStartMs
+            val displayTrimEndMs = draft?.second ?: item.trimEndMs
             val segmentView = layoutInflater.inflate(R.layout.item_sequence_segment, sequenceTrackContainer, false) as FrameLayout
             segmentView.clipChildren = false
             segmentView.clipToPadding = false
@@ -6185,8 +6329,8 @@ class VideoEditingActivity : AppCompatActivity() {
             val effectiveMaxDur = if (isPhoto) maxOf(item.durationMs, maxOf(item.trimEndMs, 600000L)) else item.durationMs
             val stretchedMaxDurationMs = (effectiveMaxDur / item.speed).toLong()
             val stretchedDurationMs = (item.durationMs / item.speed).toLong()
-            val stretchedTrimStartMs = (item.trimStartMs / item.speed).toLong()
-            val stretchedTrimEndMs = (item.trimEndMs / item.speed).toLong()
+            val stretchedTrimStartMs = (displayTrimStartMs / item.speed).toLong()
+            val stretchedTrimEndMs = (displayTrimEndMs / item.speed).toLong()
 
             val rv = segmentView.findViewById<RecyclerView>(R.id.segmentFrameRecyclerView)
             val lm = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
@@ -6234,7 +6378,7 @@ class VideoEditingActivity : AppCompatActivity() {
             trackTrimView.maxDurationMs = stretchedMaxDurationMs
             trackTrimView.customMsPerPixel = 1.0f / pixelsPerMs
             trackTrimView.isSelectedTrack = (selectedVideoIndex == index)
-            trackTrimView.isTrimEnabled = (selectedVideoIndex == index)
+            trackTrimView.isTrimEnabled = (selectedVideoIndex == index && isInlineTrimEditing)
             
             // Set the full untrimmed width on TrackTrimView and offset it
             val trackWidth = (stretchedMaxDurationMs * pixelsPerMs).toInt()
@@ -6268,8 +6412,12 @@ class VideoEditingActivity : AppCompatActivity() {
             }
             
             trackTrimView.onTrimAdjustingWithDelta = { startMs, endMs, deltaL, deltaR ->
-                val rawStart = (startMs * item.speed).toLong()
-                val rawEnd = (endMs * item.speed).toLong()
+                val rawStart = (startMs * item.speed).toLong().coerceAtLeast(0L)
+                val rawEnd = (endMs * item.speed).toLong().coerceAtLeast(rawStart)
+                if (isInlineTrimEditing && trimDraftClipId == item.clipId) {
+                    trimDraftValues = rawStart to rawEnd
+                    updateInlineTrimControls()
+                }
                 val sequenceItems = getSequenceItems()
                 val clipStartGlobal = sequenceItems.take(index).sumOf { it.trimmedDurationMs }
                 if (deltaL != 0L) {
@@ -6327,37 +6475,27 @@ class VideoEditingActivity : AppCompatActivity() {
             }
 
             trackTrimView.onTrimChanged = { startMs, endMs, _ ->
-                val rawStart = (startMs * item.speed).toLong()
-                val rawEnd = (endMs * item.speed).toLong()
-                if (index == 0) {
-                    viewModel.updateMainVideoTrim(rawStart, rawEnd)
-                } else {
-                    viewModel.updateMergeItemTrim(index - 1, rawStart, rawEnd)
+                val rawStart = (startMs * item.speed).toLong().coerceAtLeast(0L)
+                val rawEnd = (endMs * item.speed).toLong().coerceAtLeast(rawStart)
+                if (isInlineTrimEditing && trimDraftClipId == item.clipId) {
+                    trimDraftValues = rawStart to rawEnd
+                    updateInlineTrimControls()
                 }
-                viewModel.project.value?.let { renderTracks(it) }
             }
 
-            trackTrimView.onTrackClicked = {
-                if (selectedVideoIndex == index) {
-                    selectedVideoIndex = null
-                    exitVideoEditingMode()
-                } else {
+            // A tap selects the clip and keeps it selected. Tapping it again must not
+            // hide the trim handles; deselection remains available through the timeline's
+            // existing outside/empty-area interaction.
+            val selectVideoClip = {
+                if (selectedVideoIndex != index) {
+                    clearInlineTrimDraft()
                     selectedVideoIndex = index
                     enterVideoEditingMode()
+                    viewModel.project.value?.let { renderTracks(it) }
                 }
-                viewModel.project.value?.let { renderTracks(it) }
             }
-            
-            segmentView.setBounceClickListener {
-                if (selectedVideoIndex == index) {
-                    selectedVideoIndex = null
-                    exitVideoEditingMode()
-                } else {
-                    selectedVideoIndex = index
-                    enterVideoEditingMode()
-                }
-                viewModel.project.value?.let { renderTracks(it) }
-            }
+            trackTrimView.onTrackClicked = selectVideoClip
+            segmentView.setBounceClickListener(selectVideoClip)
 
             var lastTouchRawX = 0f
             val gestureDetector = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
@@ -6391,7 +6529,13 @@ class VideoEditingActivity : AppCompatActivity() {
                 val btnTransition = transitionView.findViewById<ImageView>(R.id.btnTransition)
                 
                 // Highlight if a transition is selected
-                val transitionOp = project.operations.filterIsInstance<com.avenged.videoeditor.models.EditOperation.Transition>().find { it.index == index - 1 }
+                val leftClipId = sequenceItems.getOrNull(index - 1)?.clipId
+                val rightClipId = sequenceItems.getOrNull(index)?.clipId
+                val transitionOp = project.operations.filterIsInstance<com.avenged.videoeditor.models.EditOperation.Transition>().find {
+                    if (it.leftClipId != null && it.rightClipId != null)
+                        it.leftClipId == leftClipId && it.rightClipId == rightClipId
+                    else it.index == index - 1
+                }
                 if (transitionOp != null && transitionOp.type != "none") {
                     btnTransition.setImageResource(R.drawable.ic_check_24) // Or some infinite icon
                     btnTransition.setColorFilter(android.graphics.Color.WHITE)
@@ -6730,132 +6874,9 @@ class VideoEditingActivity : AppCompatActivity() {
         }
     }
 
-    private fun showVideoSegmentTrimDialog(index: Int, item: com.avenged.videoeditor.models.EditOperation.MergeItem) {
-        if (isShowingPreview) dismissPreview()
-
-        val bottomSheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.trim_bottom_sheet_dialog, null)
-        bottomSheet.setContentView(view)
-
-        val tvDurationDisplay = view.findViewById<TextView>(R.id.tvTrimDuration)
-        val trimTrackView = view.findViewById<com.avenged.videoeditor.customviews.TrackTrimView>(R.id.trimTrackView)
-        val recyclerView = view.findViewById<RecyclerView>(R.id.trimRecyclerView)
-        val btnDone = view.findViewById<Button>(R.id.btnDoneTrim)
-        val btnClose = view.findViewById<ImageButton>(R.id.btnCloseTrimSheet)
-
-        // Configure RecyclerView for 15 dynamic tiles
-        recyclerView.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
-        val dialogRecyclerViewWidth = resources.displayMetrics.widthPixels - 80.dpToPx()
-        val dialogItemWidth = maxOf(1, dialogRecyclerViewWidth / 15)
-        val adapter = FrameAdapter(emptyList(), dialogItemWidth)
-        recyclerView.adapter = adapter
-
-        val isPhoto = item.isImage || isImageUri(item.uri)
-        val maxDur = if (isPhoto) maxOf(item.durationMs, 600000L) else item.durationMs
-
-        if (isPhoto) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                val bmp = try {
-                    contentResolver.openInputStream(item.uri)?.use { input ->
-                        android.graphics.BitmapFactory.decodeStream(input)
-                    }
-                } catch (e: Exception) { null }
-                if (bmp != null) {
-                    withContext(Dispatchers.Main) {
-                        adapter.updateFrames(List(15) { bmp })
-                    }
-                }
-            }
-        } else {
-            val job = extractFramesForSegment(item.uri, item.durationMs, adapter)
-            if (job != null) {
-                activeRenderJobs.add(job)
-                recyclerView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                    override fun onViewAttachedToWindow(v: View) {}
-                    override fun onViewDetachedFromWindow(v: View) {
-                        job.cancel()
-                        activeRenderJobs.remove(job)
-                    }
-                })
-            }
-        }
-
-        // Configure custom TrackTrimView as the premium Range Slider
-        trimTrackView.isMainVideoTrack = true
-        trimTrackView.isTrimEnabled = true
-        trimTrackView.trackColor = android.graphics.Color.TRANSPARENT
-        trimTrackView.maxDurationMs = maxDur
-        trimTrackView.customMsPerPixel = maxDur.toFloat() / dialogRecyclerViewWidth
-
-        trimTrackView.activeStartMs = item.trimStartMs
-        trimTrackView.activeEndMs = item.trimEndMs
-        trimTrackView.setRange(maxDur, item.trimStartMs, item.trimEndMs)
-        
-        if (!isPhoto) {
-            val waveJob = lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                val path = getFilePathFromUri(item.uri)
-                if (path != null) {
-                    val amps = com.avenged.videoeditor.utils.AudioWaveformExtractor.extractWaveform(this@VideoEditingActivity, path)
-                    if (amps != null) {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            trimTrackView.audioAmplitudes = amps
-                            trimTrackView.isAudioTrack = true
-                            trimTrackView.invalidate()
-                        }
-                    }
-                }
-            }
-            activeRenderJobs.add(waveJob)
-        }
-
-        var currentStart = item.trimStartMs
-        var currentEnd = item.trimEndMs
-
-        fun updateTimeText(start: Long, end: Long) {
-            val duration = end - start
-            tvDurationDisplay.text = "${formatDuration(start.toInt())} - ${formatDuration(end.toInt())} (${formatDuration(duration.toInt())})"
-        }
-        updateTimeText(item.trimStartMs, item.trimEndMs)
-
-        trimTrackView.onTrimAdjustingWithDelta = { start, end, deltaL, deltaR ->
-            currentStart = start
-            currentEnd = end
-            updateTimeText(start, end)
-
-            val sequenceItems = getSequenceItems()
-            val clipStartGlobal = sequenceItems.take(index).sumOf { it.trimmedDurationMs }
-            if (deltaL != 0L) {
-                seekToGlobalPosition(clipStartGlobal + start)
-            } else if (deltaR != 0L) {
-                seekToGlobalPosition(clipStartGlobal + end)
-            }
-        }
-
-        trimTrackView.onTrimChanged = { start, end, _ ->
-            currentStart = start
-            currentEnd = end
-            updateTimeText(start, end)
-        }
-
-        btnDone.setBounceClickListener {
-            if (index == 0) {
-                viewModel.updateMainVideoTrim(currentStart, currentEnd)
-            } else {
-                viewModel.updateMergeItemTrim(index - 1, currentStart, currentEnd)
-            }
-            bottomSheet.dismiss()
-        }
-
-        btnClose.setBounceClickListener {
-            bottomSheet.dismiss()
-        }
-
-        bottomSheet.show()
-    }
-
     private fun updateVideoMuteButtonState(toolbar: View, index: Int) {
         val isMuted = viewModel.project.value?.operations?.filterIsInstance<com.avenged.videoeditor.models.EditOperation.MuteClip>()
-            ?.find { it.index == index }?.isMuted ?: false
+            ?.find { if (it.clipId != null) it.clipId == timelineClipIdAt(index) else it.index == index }?.isMuted ?: false
         
         val btnMute = toolbar.findViewById<ImageButton>(R.id.btnVideoMute)
         val tvMuteLabel = toolbar.findViewById<TextView>(R.id.tvVideoMuteLabel)
@@ -6876,7 +6897,7 @@ class VideoEditingActivity : AppCompatActivity() {
 
         val filtersList = view.findViewById<LinearLayout>(R.id.colorFiltersList)
         val project = viewModel.project.value ?: return
-        val existingOp = project.operations.filterIsInstance<com.avenged.videoeditor.models.EditOperation.ColorFilter>().find { it.index == clipIndex }
+        val existingOp = project.operations.filterIsInstance<com.avenged.videoeditor.models.EditOperation.ColorFilter>().find { if (it.clipId != null) it.clipId == timelineClipIdAt(clipIndex) else it.index == clipIndex }
         var activeFilterName = existingOp?.filterName ?: "none"
 
         val filters = listOf(
@@ -6984,22 +7005,36 @@ class VideoEditingActivity : AppCompatActivity() {
 
         val transitionsList = view.findViewById<LinearLayout>(R.id.transitionsList)
         val project = viewModel.project.value ?: return
-        val existingOp = project.operations.filterIsInstance<com.avenged.videoeditor.models.EditOperation.Transition>().find { it.index == transitionIndex }
+        val sequenceItems = getSequenceItems()
+        val leftClipId = sequenceItems.getOrNull(transitionIndex)?.clipId
+        val rightClipId = sequenceItems.getOrNull(transitionIndex + 1)?.clipId
+        val existingOp = project.operations.filterIsInstance<com.avenged.videoeditor.models.EditOperation.Transition>().find {
+            if (it.leftClipId != null && it.rightClipId != null)
+                it.leftClipId == leftClipId && it.rightClipId == rightClipId
+            else it.index == transitionIndex
+        }
         var activeTransitionType = existingOp?.type ?: "none"
         var activeDurationMs = existingOp?.durationMs ?: 1000L
 
         fun applyTransitionToIndex(idx: Int, transType: String, durationMs: Long = activeDurationMs) {
             val proj = viewModel.project.value ?: return
-            val existing = proj.operations.filterIsInstance<com.avenged.videoeditor.models.EditOperation.Transition>().find { it.index == idx }
+            val currentSequence = getSequenceItems()
+            val leftId = currentSequence.getOrNull(idx)?.clipId
+            val rightId = currentSequence.getOrNull(idx + 1)?.clipId
+            val existing = proj.operations.filterIsInstance<com.avenged.videoeditor.models.EditOperation.Transition>().find {
+                if (it.leftClipId != null && it.rightClipId != null)
+                    it.leftClipId == leftId && it.rightClipId == rightId
+                else it.index == idx
+            }
             if (transType == "none") {
                 if (existing != null) {
                     viewModel.removeOperation(existing.id)
                 }
             } else {
                 if (existing != null) {
-                    viewModel.updateOperation(existing.copy(type = transType, durationMs = durationMs))
+                    viewModel.updateOperation(existing.copy(type = transType, durationMs = durationMs, leftClipId = leftId, rightClipId = rightId))
                 } else {
-                    viewModel.addTransitionOperation(idx, transType, durationMs)
+                    viewModel.addTransitionOperation(idx, transType, durationMs, leftId, rightId)
                 }
             }
         }
@@ -7603,6 +7638,23 @@ class VideoEditingActivity : AppCompatActivity() {
         return ".mp3"
     }
 
+    /** Copies imported media out of cacheDir so Android cache cleanup cannot break saved projects. */
+    private fun persistProjectMedia(source: File, prefix: String, extension: String): File? {
+        return try {
+            val projectMediaDir = File(filesDir, "project_media").apply { mkdirs() }
+            val safeExt = if (extension.matches(Regex("\\.[A-Za-z0-9]{1,8}"))) extension else ".bin"
+            val target = File(projectMediaDir, "${prefix}_${System.currentTimeMillis()}_${source.nameWithoutExtension}$safeExt")
+            source.inputStream().use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+            if (target.length() == source.length() && target.length() > 0L) target else {
+                target.delete()
+                null
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to persist project media: ${e.message}", e)
+            null
+        }
+    }
+
     private fun copyContentUriToTempFile(contentUri: Uri): File? {
         return copyContentUriToTempFile(contentUri, "merge_video", ".mp4")
     }
@@ -7724,6 +7776,26 @@ class VideoEditingActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        // Flush the latest in-memory project before Android backgrounds the editor.
+        // This complements debounced autosave and protects the last few seconds of work.
+        if (::viewModel.isInitialized) {
+            val latest = viewModel.project.value
+            if (latest != null) {
+                try {
+                    kotlinx.coroutines.runBlocking {
+                        withContext(Dispatchers.IO) {
+                            val saved = com.avenged.videoeditor.utils.ProjectDraftStore.save(
+                                applicationContext,
+                                com.avenged.videoeditor.models.EditRecipe.fromVideoProject(latest.sourceName, latest)
+                            )
+                            if (!saved) Log.w(TAG, "Final recovery checkpoint failed during onPause")
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Unable to flush recovery checkpoint during onPause", e)
+                }
+            }
+        }
         super.onPause()
         if (::player.isInitialized) {
             player.pause()
@@ -7836,7 +7908,7 @@ class VideoEditingActivity : AppCompatActivity() {
         val valueLabel = view.findViewById<TextView>(R.id.adjustValueLabel)
 
         val project = viewModel.project.value ?: return
-        val existingOp = project.operations.filterIsInstance<com.avenged.videoeditor.models.EditOperation.Adjust>().find { it.index == clipIndex }
+        val existingOp = project.operations.filterIsInstance<com.avenged.videoeditor.models.EditOperation.Adjust>().find { if (it.clipId != null) it.clipId == timelineClipIdAt(clipIndex) else it.index == clipIndex }
         
         var localAdjust = existingOp ?: com.avenged.videoeditor.models.EditOperation.Adjust(index = clipIndex)
         var selectedOptionId = "brightness" // Default selection
@@ -7908,7 +7980,7 @@ class VideoEditingActivity : AppCompatActivity() {
         }
 
         val activeFilterName = project.operations.filterIsInstance<com.avenged.videoeditor.models.EditOperation.ColorFilter>()
-            .find { it.index == clipIndex }?.filterName ?: "none"
+            .find { if (it.clipId != null) it.clipId == timelineClipIdAt(clipIndex) else it.index == clipIndex }?.filterName ?: "none"
 
         for ((id, displayName) in options) {
             val itemView = layoutInflater.inflate(R.layout.item_adjust_option, optionsList, false)
@@ -8928,6 +9000,7 @@ class VideoEditingActivity : AppCompatActivity() {
         
         val btnResetMask = view.findViewById<View>(R.id.btnResetMask)
         val btnDoneMask = view.findViewById<View>(R.id.btnDoneMaskSheet)
+        val btnMaskAddKeyframe = view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnMaskAddKeyframe)
 
         val isMainVideo = selectedVideoIndex != null && videoEditingToolbar?.visibility == View.VISIBLE
         
@@ -8949,6 +9022,14 @@ class VideoEditingActivity : AppCompatActivity() {
 
         sliderRotation?.value = currentMask.rotationAngle.coerceIn(-180f, 180f)
         tvRotationValue?.text = "${currentMask.rotationAngle.toInt()}°"
+        fun refreshMaskKeyframeIndicators() {
+            tvFeatherValue?.text = (if (currentMask.featherKeyframes.isNotEmpty()) "◆ " else "") + "${currentMask.feather.toInt()}%"
+            val liveScale = ((currentMask.relativeWidth + currentMask.relativeHeight) / 2f * 200f).coerceIn(10f, 200f)
+            tvSizeValue?.text = (if (currentMask.sizeKeyframes.isNotEmpty()) "◆ " else "") + "${liveScale.toInt()}%"
+            tvRotationValue?.text = (if (currentMask.rotationKeyframes.isNotEmpty()) "◆ " else "") + "${currentMask.rotationAngle.toInt()}°"
+            btnMaskAddKeyframe?.text = if (currentMask.positionKeyframes.isNotEmpty() || currentMask.sizeKeyframes.isNotEmpty() || currentMask.rotationKeyframes.isNotEmpty() || currentMask.featherKeyframes.isNotEmpty()) "◆  Add / Update Mask Keyframe" else "◇  Add Mask Keyframe"
+        }
+        refreshMaskKeyframeIndicators()
 
         fun highlightShape(selectedShape: com.avenged.videoeditor.models.EditOperation.MaskShape) {
             val shapeMap = mapOf(
@@ -8987,6 +9068,7 @@ class VideoEditingActivity : AppCompatActivity() {
 
         fun applyMaskToView(newMask: com.avenged.videoeditor.models.EditOperation.MaskConfig) {
             currentMask = newMask
+            refreshMaskKeyframeIndicators()
             if (isMainVideo) {
                 videoMaskOverlayView?.maskConfig = newMask
                 videoMaskOverlayView?.isEditingMode = true
@@ -9014,6 +9096,35 @@ class VideoEditingActivity : AppCompatActivity() {
         btnRectangle?.setOnClickListener { updateMaskShape(com.avenged.videoeditor.models.EditOperation.MaskShape.RECTANGLE) }
         btnHeart?.setOnClickListener { updateMaskShape(com.avenged.videoeditor.models.EditOperation.MaskShape.HEART) }
         btnStar?.setOnClickListener { updateMaskShape(com.avenged.videoeditor.models.EditOperation.MaskShape.STAR) }
+
+        btnMaskAddKeyframe?.setOnClickListener {
+            val globalTimeMs = getGlobalPosition()
+            val relativeTimeMs = if (isMainVideo) {
+                val index = selectedVideoIndex ?: 0
+                getSequenceItems().take(index).sumOf { it.trimmedDurationMs }.let { globalTimeMs - it }
+            } else {
+                val op = viewModel.project.value?.operations?.find { (it as? EditOperation.AddImageOverlay)?.id == viewModel.selectedOperationId.value } as? EditOperation.AddImageOverlay
+                globalTimeMs - (op?.startTimeMs ?: 0L)
+            }.coerceAtLeast(0L)
+            fun putPoint(points: List<EditOperation.KeyframePoint>, point: EditOperation.KeyframePoint): List<EditOperation.KeyframePoint> {
+                val updated = points.toMutableList()
+                val at = updated.indexOfFirst { kotlin.math.abs(it.timeMs - relativeTimeMs) < 80L }
+                if (at >= 0) updated[at] = point else updated.add(point)
+                return updated.sortedBy { it.timeMs }
+            }
+            val position = EditOperation.KeyframePoint(relativeTimeMs, currentMask.relativeX, currentMask.relativeY)
+            val size = EditOperation.KeyframePoint(relativeTimeMs, currentMask.relativeWidth, currentMask.relativeHeight)
+            val rotation = EditOperation.KeyframePoint(relativeTimeMs, currentMask.rotationAngle, 0f)
+            val feather = EditOperation.KeyframePoint(relativeTimeMs, currentMask.feather, 0f)
+            val keyed = currentMask.copy(
+                positionKeyframes = putPoint(currentMask.positionKeyframes, position),
+                sizeKeyframes = putPoint(currentMask.sizeKeyframes, size),
+                rotationKeyframes = putPoint(currentMask.rotationKeyframes, rotation),
+                featherKeyframes = putPoint(currentMask.featherKeyframes, feather)
+            )
+            applyMaskToView(keyed)
+            android.widget.Toast.makeText(this, "Mask keyframe added at ${relativeTimeMs / 1000f}s", android.widget.Toast.LENGTH_SHORT).show()
+        }
 
         sliderFeather?.addOnChangeListener { _, value, _ ->
             tvFeatherValue?.text = "${value.toInt()}%"

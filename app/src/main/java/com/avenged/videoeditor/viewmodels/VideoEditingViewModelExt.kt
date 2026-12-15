@@ -72,6 +72,31 @@ fun VideoEditingViewModel.addTextOperation(
     ), "Add Text"))
 }
 
+/** Update trim bounds by persistent clip identity, independent of timeline position. */
+fun VideoEditingViewModel.updateClipTrimById(clipId: String, startMs: Long, endMs: Long) {
+    val projectNow = project.value ?: return
+    if (clipId == projectNow.mainClipId) {
+        updateMainVideoTrim(startMs, endMs)
+        return
+    }
+    executeCommand(MutateListCommand("Trim Clip") { ops ->
+        val mergeIdx = ops.indexOfFirst { it is EditOperation.Merge }
+        if (mergeIdx < 0) return@MutateListCommand ops
+        val mergeOp = ops[mergeIdx] as EditOperation.Merge
+        val items = mergeOp.items.toMutableList()
+        val itemIdx = items.indexOfFirst { it.clipId == clipId }
+        if (itemIdx >= 0) {
+            items[itemIdx] = items[itemIdx].copy(
+                trimStartMs = startMs.coerceIn(0L, items[itemIdx].durationMs),
+                trimEndMs = endMs.coerceIn(startMs.coerceIn(0L, items[itemIdx].durationMs), items[itemIdx].durationMs)
+            )
+        }
+        val updated = ops.toMutableList()
+        updated[mergeIdx] = mergeOp.copy(items = items)
+        updated
+    })
+}
+
 fun VideoEditingViewModel.updateMergeItemTrim(index: Int, startMs: Long, endMs: Long) {
     executeCommand(MutateListCommand("Trim Clip") { ops ->
         val mergeIdx = ops.indexOfFirst { it is EditOperation.Merge }
@@ -102,32 +127,62 @@ fun VideoEditingViewModel.addMergeOperation(items: List<EditOperation.MergeItem>
     })
 }
 
-fun VideoEditingViewModel.addTransitionOperation(index: Int, type: String, durationMs: Long = 1000L) {
+fun VideoEditingViewModel.addTransitionOperation(
+    index: Int,
+    type: String,
+    durationMs: Long = 1000L,
+    leftClipId: String? = null,
+    rightClipId: String? = null
+) {
     executeCommand(MutateListCommand("Add Transition") { ops ->
-        val existingIdx = ops.indexOfFirst { it is EditOperation.Transition && it.index == index }
+        val existingIdx = ops.indexOfFirst {
+            it is EditOperation.Transition && if (leftClipId != null && rightClipId != null &&
+                it.leftClipId != null && it.rightClipId != null) {
+                it.leftClipId == leftClipId && it.rightClipId == rightClipId
+            } else it.index == index
+        }
         val newOps = ops.toMutableList()
-        val newOp = EditOperation.Transition(index, type, durationMs)
+        val newOp = EditOperation.Transition(
+            index = index, type = type, durationMs = durationMs,
+            leftClipId = leftClipId, rightClipId = rightClipId
+        )
         if (existingIdx != -1) newOps[existingIdx] = newOp else newOps.add(newOp)
         newOps
     })
 }
 
 fun VideoEditingViewModel.updateSequenceOrder(orderedItems: List<EditOperation.MergeItem>) {
-    executeCommand(MutateListCommand("Reorder Sequence") { ops ->
-        val mergeIdx = ops.indexOfFirst { it is EditOperation.Merge }
-        val newOps = ops.toMutableList()
-        if (mergeIdx != -1) {
-            val mergeOp = ops[mergeIdx] as EditOperation.Merge
-            if (orderedItems.isEmpty()) {
-                newOps.removeAt(mergeIdx)
-            } else {
-                newOps[mergeIdx] = mergeOp.copy(items = orderedItems)
+    val currentProject = project.value ?: return
+    val orderedIds = orderedItems.map { it.clipId }.distinct()
+    val expectedIds = buildList {
+        add(currentProject.mainClipId)
+        currentProject.operations.filterIsInstance<EditOperation.Merge>()
+            .flatMap { it.items }
+            .forEach { add(it.clipId) }
+    }.distinct()
+    // Reject incomplete/foreign orders rather than silently dropping clips.
+    if (orderedIds.size != expectedIds.size || orderedIds.toSet() != expectedIds.toSet()) return
+    // Bind legacy index-based transitions to the adjacent clip identities from the
+    // PREVIOUS order before persisting the new order. This prevents transitions
+    // silently jumping to a different pair after a reorder.
+    val importedIds = currentProject.operations.filterIsInstance<EditOperation.Merge>()
+        .flatMap { it.items }.map { it.clipId }
+    val previousOrder = currentProject.sequenceOrder?.takeIf { it.isNotEmpty() }
+        ?: (listOf(currentProject.mainClipId) + importedIds)
+    val migratedTransitions = currentProject.operations
+        .filterIsInstance<EditOperation.Transition>()
+        .map { transition ->
+            if (transition.leftClipId != null && transition.rightClipId != null) transition
+            else {
+                val leftId = previousOrder.getOrNull(transition.index)
+                val rightId = previousOrder.getOrNull(transition.index + 1)
+                if (leftId != null && rightId != null)
+                    transition.copy(leftClipId = leftId, rightClipId = rightId)
+                else transition
             }
-        } else if (orderedItems.isNotEmpty()) {
-            newOps.add(EditOperation.Merge(orderedItems))
         }
-        newOps
-    })
+    // Keep MergeItems intact; only bind legacy transitions and update order metadata.
+    setSequenceOrderMetadata(orderedIds, migratedTransitions)
 }
 
 fun VideoEditingViewModel.removeMergeVideo(index: Int) {
@@ -150,26 +205,39 @@ fun VideoEditingViewModel.removeMergeVideo(index: Int) {
     })
 }
 
+/** Resolve a current timeline slot to the persistent clip identity. */
+private fun VideoEditingViewModel.clipIdAtTimelineIndex(index: Int): String? {
+    val current = project.value ?: return null
+    val imported = current.operations.filterIsInstance<EditOperation.Merge>().flatMap { it.items }
+    val fallbackOrder = listOf(current.mainClipId) + imported.map { it.clipId }
+    val order = current.sequenceOrder?.takeIf { it.isNotEmpty() } ?: fallbackOrder
+    return order.getOrNull(index)
+}
+
 fun VideoEditingViewModel.toggleMuteClip(index: Int) {
+    val targetClipId = clipIdAtTimelineIndex(index)
     executeCommand(MutateListCommand("Mute Clip") { ops ->
-        val existingIdx = ops.indexOfFirst { it is EditOperation.MuteClip && it.index == index }
+        val existingIdx = ops.indexOfFirst { it is EditOperation.MuteClip &&
+            (if (targetClipId != null) it.clipId == targetClipId else it.index == index) }
         val newOps = ops.toMutableList()
         if (existingIdx != -1) {
             val current = newOps[existingIdx] as EditOperation.MuteClip
-            newOps[existingIdx] = current.copy(isMuted = !current.isMuted)
+            newOps[existingIdx] = current.copy(isMuted = !current.isMuted, clipId = targetClipId ?: current.clipId)
         } else {
-            newOps.add(EditOperation.MuteClip(index, true))
+            newOps.add(EditOperation.MuteClip(index, true, clipId = targetClipId))
         }
         newOps
     })
 }
 
 fun VideoEditingViewModel.setColorFilter(index: Int, filterName: String) {
+    val targetClipId = clipIdAtTimelineIndex(index)
     executeCommand(MutateListCommand("Color Filter") { ops ->
-        val existingIdx = ops.indexOfFirst { it is EditOperation.ColorFilter && it.index == index }
+        val existingIdx = ops.indexOfFirst { it is EditOperation.ColorFilter &&
+            (if (targetClipId != null) it.clipId == targetClipId else it.index == index) }
         val newOps = ops.toMutableList()
-        if (existingIdx != -1) newOps[existingIdx] = EditOperation.ColorFilter(index, filterName)
-        else newOps.add(EditOperation.ColorFilter(index, filterName))
+        if (existingIdx != -1) newOps[existingIdx] = EditOperation.ColorFilter(index, filterName, clipId = targetClipId)
+        else newOps.add(EditOperation.ColorFilter(index, filterName, clipId = targetClipId))
         newOps
     })
 }
@@ -362,9 +430,11 @@ fun VideoEditingViewModel.setAdjust(
     index: Int, brightness: Int = 0, contrast: Int = 0, warmth: Int = 0, shadow: Int = 0,
     highlights: Int = 0, saturation: Int = 0, exposure: Int = 0, sharpen: Int = 0, vignette: Int = 0
 ) {
+    val targetClipId = clipIdAtTimelineIndex(index)
     executeCommand(MutateListCommand("Adjust Visuals") { ops ->
-        val existingIdx = ops.indexOfFirst { it is EditOperation.Adjust && it.index == index }
-        val newOp = EditOperation.Adjust(index, brightness, contrast, warmth, shadow, highlights, saturation, exposure, sharpen, vignette)
+        val existingIdx = ops.indexOfFirst { it is EditOperation.Adjust &&
+            (if (targetClipId != null) it.clipId == targetClipId else it.index == index) }
+        val newOp = EditOperation.Adjust(index, brightness, contrast, warmth, shadow, highlights, saturation, exposure, sharpen, vignette, clipId = targetClipId)
         val newOps = ops.toMutableList()
         if (existingIdx != -1) {
             if (newOp.isDefault()) newOps.removeAt(existingIdx) else newOps[existingIdx] = newOp
