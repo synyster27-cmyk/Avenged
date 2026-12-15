@@ -18,7 +18,6 @@
         <item name="android:windowActivityTransitions">true</item>
         <item name="materialButtonStyle">@style/Avenged.MaterialButton</item>
         <item name="materialButtonOutlinedStyle">@style/Avenged.MaterialButton.Outlined</item>
-        <item name="materialButtonTextStyle">@style/Avenged.MaterialButton.Text</item>
         <item name="sliderStyle">@style/Avenged.Slider</item>
     </style>
 
@@ -39,7 +38,6 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="materialButtonStyle">@style/Avenged.MaterialButton</item>
         <item name="materialButtonOutlinedStyle">@style/Avenged.MaterialButton.Outlined</item>
-        <item name="materialButtonTextStyle">@style/Avenged.MaterialButton.Text</item>
         <item name="sliderStyle">@style/Avenged.Slider</item>
     </style>
 
