@@ -20,6 +20,7 @@
     <color name="textColor">#F4F5F7</color>
 
     <color name="surfaceContainerLowest">#0F1115</color>
+    <color name="surfaceContainerLow">#14171D</color>
     <color name="surfaceContainer">#171A20</color>
     <color name="surfaceContainerHigh">#1A1D24</color>
     <color name="surfaceVariant">#242832</color>
