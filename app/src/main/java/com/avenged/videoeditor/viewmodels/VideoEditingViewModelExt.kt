@@ -319,110 +319,21 @@ fun VideoEditingViewModel.clearAllOperations() {
     executeCommand(MutateListCommand("Clear All") { emptyList() })
 }
 
-fun VideoEditingViewModel.splitVideoSegment(index: Int, localSplitTimeMs: Long, sourceUri: Uri, sourceDuration: Long) {
-    executeCommand(MutateListCommand("Split Clip") { ops ->
-        val newOps = ops.toMutableList()
-        if (index == 0) {
-            val trimIndex = newOps.indexOfFirst { it is EditOperation.Trim }
-            val currentTrim = if (trimIndex != -1) newOps[trimIndex] as EditOperation.Trim else EditOperation.Trim(0L, sourceDuration)
-            val oldEndMs = currentTrim.endMs
-            if (trimIndex != -1) newOps[trimIndex] = currentTrim.copy(endMs = localSplitTimeMs)
-            else newOps.add(EditOperation.Trim(0L, localSplitTimeMs))
-            
-            val speedOp = newOps.filterIsInstance<EditOperation.SpeedMain>().lastOrNull()
-            val reverseOp = newOps.filterIsInstance<EditOperation.ReverseMain>().lastOrNull()
-            val mirrorOp = newOps.filterIsInstance<EditOperation.MirrorMain>().lastOrNull()
-            val maskOp = newOps.filterIsInstance<EditOperation.MaskMain>().lastOrNull()
-            
-            val speed = speedOp?.speed ?: 1.0f
-            val isReversed = reverseOp?.isReversed ?: false
-            val isMirrored = mirrorOp?.isMirrored ?: false
-            val maskConfig = maskOp?.maskConfig ?: EditOperation.MaskConfig()
-            val proxyUri = reverseOp?.proxyUri ?: speedOp?.proxyUri
-            
-            val mergeIdx = newOps.indexOfFirst { it is EditOperation.Merge }
-            val newItem = EditOperation.MergeItem(sourceUri, sourceDuration, trimStartMs = localSplitTimeMs, trimEndMs = oldEndMs, speed = speed, isReversed = isReversed, isMirrored = isMirrored, maskConfig = maskConfig, proxyUri = proxyUri)
-            if (mergeIdx != -1) {
-                val mergeOp = newOps[mergeIdx] as EditOperation.Merge
-                val items = mergeOp.items.toMutableList()
-                items.add(0, newItem)
-                newOps[mergeIdx] = mergeOp.copy(items = items)
-            } else {
-                newOps.add(EditOperation.Merge(listOf(newItem)))
-            }
-        } else {
-            val mergeIdx = newOps.indexOfFirst { it is EditOperation.Merge }
-            if (mergeIdx != -1) {
-                val mergeOp = newOps[mergeIdx] as EditOperation.Merge
-                val items = mergeOp.items.toMutableList()
-                val targetIndex = index - 1
-                if (targetIndex >= 0 && targetIndex < items.size) {
-                    val item = items[targetIndex]
-                    items[targetIndex] = item.copy(trimEndMs = localSplitTimeMs)
-                    items.add(targetIndex + 1, item.copy(trimStartMs = localSplitTimeMs))
-                    newOps[mergeIdx] = mergeOp.copy(items = items)
-                }
-            }
-        }
-        newOps
+fun VideoEditingViewModel.splitSequenceClip(clips: List<EditOperation.MergeItem>, index: Int, offsetMs: Long) {
+    executeCommand(com.avenged.videoeditor.commands.MutateProjectCommand("Split Clip") {
+        com.avenged.videoeditor.models.SequenceEditor.split(it, clips, index, offsetMs)
     })
 }
 
-fun VideoEditingViewModel.deleteSequenceSegment(index: Int) {
-    executeCommand(com.avenged.videoeditor.commands.MutateProjectCommand("Delete Segment") { project ->
-        val ops = project.operations.toMutableList()
-        var newSourceUri = project.sourceUri
-        
-        if (index == 0) {
-            val mergeIdx = ops.indexOfFirst { it is EditOperation.Merge }
-            if (mergeIdx != -1) {
-                val mergeOp = ops[mergeIdx] as EditOperation.Merge
-                val items = mergeOp.items.toMutableList()
-                if (items.isNotEmpty()) {
-                    val promotedItem = items.removeAt(0)
-                    newSourceUri = promotedItem.uri
-                    
-                    ops.removeAll { it is EditOperation.Trim || it is EditOperation.SpeedMain || it is EditOperation.ReverseMain || it is EditOperation.MirrorMain || it is EditOperation.MaskMain }
-                    
-                    ops.add(0, EditOperation.Trim(promotedItem.trimStartMs, promotedItem.trimEndMs))
-                    if (promotedItem.speed != 1.0f) {
-                        ops.add(EditOperation.SpeedMain(promotedItem.speed, promotedItem.proxyUri))
-                    }
-                    if (promotedItem.isReversed) {
-                        ops.add(EditOperation.ReverseMain(true, promotedItem.proxyUri))
-                    }
-                    if (promotedItem.isMirrored) {
-                        ops.add(EditOperation.MirrorMain(true))
-                    }
-                    if (promotedItem.maskConfig.shape != EditOperation.MaskShape.NONE) {
-                        ops.add(EditOperation.MaskMain(promotedItem.maskConfig))
-                    }
-                    
-                    if (items.isEmpty()) {
-                        ops.remove(mergeOp)
-                    } else {
-                        ops[ops.indexOf(mergeOp)] = mergeOp.copy(items = items)
-                    }
-                }
-            }
-        } else {
-            val mergeIdx = ops.indexOfFirst { it is EditOperation.Merge }
-            if (mergeIdx != -1) {
-                val mergeOp = ops[mergeIdx] as EditOperation.Merge
-                val items = mergeOp.items.toMutableList()
-                val targetIdx = index - 1
-                if (targetIdx >= 0 && targetIdx < items.size) {
-                    items.removeAt(targetIdx)
-                    if (items.isEmpty()) {
-                        ops.removeAt(mergeIdx)
-                    } else {
-                        ops[mergeIdx] = mergeOp.copy(items = items)
-                    }
-                }
-            }
-        }
-        
-        project.copy(sourceUri = newSourceUri, operations = ops)
+fun VideoEditingViewModel.insertFreezeFrame(clips: List<EditOperation.MergeItem>, index: Int, offsetMs: Long, frame: EditOperation.MergeItem) {
+    executeCommand(com.avenged.videoeditor.commands.MutateProjectCommand("Freeze Frame") {
+        com.avenged.videoeditor.models.SequenceEditor.insertAt(it, clips, index, offsetMs, frame)
+    })
+}
+
+fun VideoEditingViewModel.deleteSequenceClip(clips: List<EditOperation.MergeItem>, index: Int) {
+    executeCommand(com.avenged.videoeditor.commands.MutateProjectCommand("Delete Segment") {
+        com.avenged.videoeditor.models.SequenceEditor.delete(it, clips, index)
     })
 }
 

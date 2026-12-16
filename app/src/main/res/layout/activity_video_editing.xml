@@ -395,7 +395,7 @@
             <FrameLayout
                 android:id="@+id/timelineContainer"
                 android:layout_width="match_parent"
-                android:layout_height="148dp"
+                android:layout_height="124dp"
                 android:layout_marginHorizontal="8dp">
 
                 <HorizontalScrollView
@@ -535,15 +535,14 @@
                 </LinearLayout>
             </FrameLayout>
 
-            <View
-                android:id="@+id/timelineDivider"
-                android:layout_width="40dp"
-                android:layout_height="4dp"
-                android:layout_gravity="center_horizontal"
-                android:background="@color/outlineVariant"
-                android:alpha="0.4"
-                android:layout_marginTop="4dp"
-                android:layout_marginBottom="2dp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp">
+                <TextView android:id="@+id/btnMuteAll" android:layout_width="wrap_content" android:layout_height="40dp" android:layout_weight="0" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:text="Mute all" android:textSize="13sp" android:textColor="@color/colorOnBackground" android:background="@color/surfaceVariant" android:layout_marginEnd="6dp" />
+                <TextView android:id="@+id/btnCoreAddMusic" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:text="+ Add audio" android:textSize="13sp" android:textColor="@color/colorOnBackground" android:background="@color/surfaceVariant" android:layout_marginEnd="6dp" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Text Editing Toolbar (inline mode, hidden by default) -->
@@ -648,28 +647,24 @@
                 android:paddingHorizontal="4dp">
 
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
-                    <ImageButton android:id="@+id/btnCoreTrimSplit" android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/tool_button_inactive" android:src="@drawable/ic_split_24" android:padding="7dp" android:scaleType="fitCenter" android:contentDescription="Trim / Split" app:tint="@color/toolTextInactive" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Trim / Split" android:textSize="9sp" android:fontFamily="sans-serif-medium" android:textColor="@color/toolTextInactive" />
+                    <ImageButton android:id="@+id/btnCoreTrimSplit" android:layout_width="44dp" android:layout_height="40dp" android:background="@android:color/transparent" android:src="@drawable/ic_split_24" android:padding="8dp" android:scaleType="fitCenter" android:contentDescription="Split clip" app:tint="@color/colorOnBackground" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Split" android:textSize="11sp" android:textColor="@color/colorOnBackground" />
                 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
-                    <ImageButton android:id="@+id/btnCoreAddVideo" android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/tool_button_inactive" android:src="@drawable/ic_add_photos_24" android:padding="7dp" android:scaleType="fitCenter" android:contentDescription="Add Video" app:tint="@color/toolTextInactive" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Add Video" android:textSize="9sp" android:fontFamily="sans-serif-medium" android:textColor="@color/toolTextInactive" />
+                    <ImageButton android:id="@+id/btnCoreAddVideo" android:layout_width="44dp" android:layout_height="40dp" android:background="@android:color/transparent" android:src="@drawable/ic_add_photos_24" android:padding="8dp" android:scaleType="fitCenter" android:contentDescription="Add clip" app:tint="@color/colorOnBackground" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Add clip" android:textSize="11sp" android:textColor="@color/colorOnBackground" />
                 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
-                    <ImageButton android:id="@+id/btnCoreMute" android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/tool_button_inactive" android:src="@drawable/ic_volume_up_24" android:padding="7dp" android:scaleType="fitCenter" android:contentDescription="Mute selected clip" app:tint="@color/toolTextInactive" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Mute" android:textSize="9sp" android:fontFamily="sans-serif-medium" android:textColor="@color/toolTextInactive" />
+                    <ImageButton android:id="@+id/btnCoreText" android:layout_width="44dp" android:layout_height="40dp" android:background="@android:color/transparent" android:src="@drawable/ic_text_simple_24" android:padding="8dp" android:scaleType="fitCenter" android:contentDescription="Add text" app:tint="@color/colorOnBackground" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Text" android:textSize="11sp" android:textColor="@color/colorOnBackground" />
                 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
-                    <ImageButton android:id="@+id/btnCoreAddMusic" android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/tool_button_inactive" android:src="@drawable/ic_audio_24" android:padding="7dp" android:scaleType="fitCenter" android:contentDescription="Add Music" app:tint="@color/toolTextInactive" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Add Music" android:textSize="9sp" android:fontFamily="sans-serif-medium" android:textColor="@color/toolTextInactive" />
+                    <ImageButton android:id="@+id/btnCoreMute" android:layout_width="44dp" android:layout_height="40dp" android:background="@android:color/transparent" android:src="@drawable/ic_volume_up_24" android:padding="8dp" android:scaleType="fitCenter" android:contentDescription="Mute selected clip" app:tint="@color/colorOnBackground" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Mute" android:textSize="11sp" android:textColor="@color/colorOnBackground" />
                 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
-                    <ImageButton android:id="@+id/btnCoreFilters" android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/tool_button_inactive" android:src="@drawable/ic_tune_24" android:padding="7dp" android:scaleType="fitCenter" android:contentDescription="Filters and Adjust" app:tint="@color/toolTextInactive" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Filters" android:textSize="9sp" android:fontFamily="sans-serif-medium" android:textColor="@color/toolTextInactive" />
-                </LinearLayout>
-                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
-                    <ImageButton android:id="@+id/btnCoreExport" android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/circle_primary_container" android:src="@drawable/ic_save_24" android:padding="7dp" android:scaleType="fitCenter" android:contentDescription="Export" app:tint="@color/onPrimaryContainer" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Export" android:textSize="9sp" android:fontFamily="sans-serif-medium" android:textColor="@color/toolTextActive" />
+                    <ImageButton android:id="@+id/btnCoreFilters" android:layout_width="44dp" android:layout_height="40dp" android:background="@android:color/transparent" android:src="@drawable/ic_tune_24" android:padding="8dp" android:scaleType="fitCenter" android:contentDescription="Filters and adjust" app:tint="@color/colorOnBackground" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Filters" android:textSize="11sp" android:textColor="@color/colorOnBackground" />
                 </LinearLayout>
             </LinearLayout>
         </HorizontalScrollView>
@@ -680,6 +675,7 @@
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:visibility="gone">
+            <ImageButton android:id="@+id/btnCoreExport" android:layout_width="1dp" android:layout_height="1dp" />
             <ImageButton android:id="@+id/btnText" android:layout_width="1dp" android:layout_height="1dp" />
             <ImageButton android:id="@+id/btnMediaOverlay" android:layout_width="1dp" android:layout_height="1dp" />
             <ImageButton android:id="@+id/btnDraw" android:layout_width="1dp" android:layout_height="1dp" />

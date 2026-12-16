@@ -41,6 +41,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.airbnb.lottie.LottieAnimationView
 import com.google.android.exoplayer2.ExoPlayer
 import com.google.android.exoplayer2.MediaItem
+import com.avenged.videoeditor.models.SequenceEditor
 import com.google.android.exoplayer2.Player
 import com.google.android.exoplayer2.ui.StyledPlayerView
 import com.avenged.videoeditor.R
@@ -537,18 +538,12 @@ class VideoEditingActivity : AppCompatActivity() {
         photoSequencePreviewImageView = findViewById(R.id.photoSequencePreviewImageView)
         pixelsPerMs = 0.15f * resources.displayMetrics.density
 
-        // Apply system UI visibility based on user setting
-        val prefs = getSharedPreferences("librecuts_prefs", MODE_PRIVATE)
-        val isFullscreen = prefs.getBoolean("fullscreen_editor", true)
-        if (isFullscreen) {
-            window.decorView.systemUiVisibility = (
-                    View.SYSTEM_UI_FLAG_FULLSCREEN
-                            or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                            or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    )
-        } else {
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
-        }
+        // Keep Android's status and navigation bars available during normal editing.
+        // The editor has its own in-app fullscreen preview mode; it must not hide
+        // the system navigation controls while the user is editing the timeline.
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+        window.setFlags(0, android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
 
         // Initialize ViewModel and engine
         viewModel = ViewModelProvider(this).get(VideoEditingViewModel::class.java)
@@ -650,13 +645,13 @@ class VideoEditingActivity : AppCompatActivity() {
         }
 
         // Mute/Unmute button logic (icon only, no function yet)
-        val btnMute = findViewById<ImageButton>(R.id.btnMute)
+        val btnMute = findViewById<TextView>(R.id.btnMuteAll)
         btnMute.setBounceClickListener {
             if (::player.isInitialized) {
                 val isCurrentlyMuted = player.volume == 0f
                 if (isCurrentlyMuted) {
                     player.volume = 1f
-                    btnMute.setImageResource(R.drawable.ic_volume_up_24)
+                    btnMute.text = "Mute all"
                     viewModel.project.value?.let { proj ->
                         val muteOp = proj.operations.find { it is EditOperation.MuteAudio } as? EditOperation.MuteAudio
                         if (muteOp != null) {
@@ -665,7 +660,7 @@ class VideoEditingActivity : AppCompatActivity() {
                     }
                 } else {
                     player.volume = 0f
-                    btnMute.setImageResource(R.drawable.ic_volume_off_24)
+                    btnMute.text = "Unmute all"
                     viewModel.addMuteAudioOperation()
                 }
             }
@@ -1981,6 +1976,10 @@ class VideoEditingActivity : AppCompatActivity() {
                 splitSelectedVideo()
             }
         }
+        findViewById<ImageButton>(R.id.btnCoreText)?.setBounceClickListener {
+            setActiveToolButton(R.id.btnText)
+            textAction()
+        }
         findViewById<ImageButton>(R.id.btnCoreAddVideo)?.setBounceClickListener {
             openFilePickerMerge()
         }
@@ -1998,7 +1997,7 @@ class VideoEditingActivity : AppCompatActivity() {
                 }
             }
         }
-        findViewById<ImageButton>(R.id.btnCoreAddMusic)?.setBounceClickListener {
+        findViewById<View>(R.id.btnCoreAddMusic)?.setBounceClickListener {
             audioAction()
         }
         findViewById<ImageButton>(R.id.btnCoreFilters)?.setBounceClickListener {
@@ -2025,10 +2024,14 @@ class VideoEditingActivity : AppCompatActivity() {
             btnPreview = findViewById(R.id.btnPreview)
             btnUndo.setBounceClickListener {
                 if (isShowingPreview) dismissPreview()
+                selectedVideoIndex = null
+                exitVideoEditingMode()
                 viewModel.undo()
             }
             btnRedo.setBounceClickListener {
                 if (isShowingPreview) dismissPreview()
+                selectedVideoIndex = null
+                exitVideoEditingMode()
                 viewModel.redo()
             }
             btnPreview.setBounceClickListener {
@@ -3601,27 +3604,30 @@ class VideoEditingActivity : AppCompatActivity() {
         if (index < 0 || index >= sequenceItems.size) return
         val item = sequenceItems[index]
 
+        if (::player.isInitialized) player.pause()
+        val offsetMs = playheadOffsetInClip(sequenceItems, index)
+            .coerceIn(0L, item.trimmedDurationMs)
+        if (!SequenceEditor.canInsertAt(item, offsetMs)) {
+            Toast.makeText(this, "Freeze frame only works at the edges of a reversed or speed-rendered clip", Toast.LENGTH_SHORT).show()
+            return
+        }
+
         showLoading("Creating freeze frame...")
         isImportLoading = true
-
-        val globalPos = getGlobalPosition()
 
         lifecycleScope.launch {
             val resultUri = withContext(Dispatchers.IO) {
                 var bitmap: android.graphics.Bitmap? = null
                 val retriever = android.media.MediaMetadataRetriever()
                 try {
-                    retriever.setDataSource(this@VideoEditingActivity, item.uri)
+                    // Proxy renders start at the clip's first visible frame.
+                    retriever.setDataSource(this@VideoEditingActivity, item.proxyUri ?: item.uri)
                     
-                    var globalStartMs = 0L
-                    for (i in 0 until index) {
-                        globalStartMs += sequenceItems[i].trimmedDurationMs
-                    }
-                    val relativePosMs = globalPos - globalStartMs
-                    val sourceTimeMs = item.trimStartMs + (relativePosMs * item.speed).toLong()
-                    val coercedSourceTimeMs = sourceTimeMs.coerceIn(item.trimStartMs, item.trimEndMs)
+                    val coercedSourceTimeMs = if (item.proxyUri != null) offsetMs else
+                        (item.trimStartMs + (offsetMs * item.speed).toLong())
+                            .coerceIn(item.trimStartMs, item.trimEndMs)
 
-                    bitmap = retriever.getFrameAtTime(coercedSourceTimeMs * 1000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    bitmap = retriever.getFrameAtTime(coercedSourceTimeMs * 1000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to retrieve frame: ${e.message}", e)
                 } finally {
@@ -3662,43 +3668,14 @@ class VideoEditingActivity : AppCompatActivity() {
             loadingScreen.visibility = View.GONE
 
             if (resultUri != null) {
-                val freezeFrameItem = com.avenged.videoeditor.models.EditOperation.MergeItem(resultUri, 3000L)
-                val newItems = mutableListOf<com.avenged.videoeditor.models.EditOperation.MergeItem>()
-                
-                var globalStartMs = 0L
-                for (i in 0 until index) {
-                    globalStartMs += sequenceItems[i].trimmedDurationMs
-                }
-                val relativePosMs = globalPos - globalStartMs
-                
-                for (i in 0 until sequenceItems.size) {
-                    if (i == index) {
-                        val splitSourceMs = item.trimStartMs + (relativePosMs * item.speed).toLong()
-                        if (splitSourceMs > item.trimStartMs && splitSourceMs < item.trimEndMs) {
-                            val itemA = item.copy(trimEndMs = splitSourceMs)
-                            val itemB = item.copy(trimStartMs = splitSourceMs)
-                            newItems.add(itemA)
-                            newItems.add(freezeFrameItem)
-                            newItems.add(itemB)
-                        } else if (splitSourceMs <= item.trimStartMs) {
-                            newItems.add(freezeFrameItem)
-                            newItems.add(item)
-                        } else {
-                            newItems.add(item)
-                            newItems.add(freezeFrameItem)
-                        }
-                    } else {
-                        newItems.add(sequenceItems[i])
-                    }
-                }
-                
+                // Re-read the timeline: it is looked up by ID in case it changed while rendering.
+                val clips = getSequenceItems()
+                val target = clips.indexOfFirst { it.clipId == item.clipId }
+                if (target < 0) return@launch
+                val frame = EditOperation.MergeItem(resultUri, 3000L)
                 selectedVideoIndex = null
                 exitVideoEditingMode()
-                if (newItems.isNotEmpty()) {
-                    val primaryItem = newItems[0]
-                    viewModel.updateMainVideoTrim(primaryItem.trimStartMs, primaryItem.trimEndMs)
-                    viewModel.updateSequenceOrder(newItems.drop(1))
-                }
+                viewModel.insertFreezeFrame(clips, target, offsetMs, frame)
                 Toast.makeText(this@VideoEditingActivity, R.string.toast_freeze_frame_added_to_sequence, Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this@VideoEditingActivity, R.string.toast_failed_to_create_freeze_frame, Toast.LENGTH_SHORT).show()
@@ -3711,6 +3688,7 @@ class VideoEditingActivity : AppCompatActivity() {
         videoEditingToolbar?.visibility = View.GONE
         editingControlsWrapper.visibility = View.VISIBLE
         setActiveToolButton(0)
+        updateSplitButtonState()
     }
 
 
@@ -4341,37 +4319,70 @@ class VideoEditingActivity : AppCompatActivity() {
         cropOverlayView?.visibility = if (ratio == "Custom") View.VISIBLE else View.GONE
     }
 
+    /** Playhead position relative to the start of the clip at [index]. */
+    private fun playheadOffsetInClip(items: List<EditOperation.MergeItem>, index: Int): Long =
+        getGlobalPosition() - items.take(index).sumOf { it.trimmedDurationMs }
+
+    private fun updateSplitButtonState() {
+        val index = selectedVideoIndex
+        val items = if (index == null) emptyList() else getSequenceItems()
+        val enabled = index != null && index in items.indices &&
+            SequenceEditor.canSplit(items[index], playheadOffsetInClip(items, index))
+        listOfNotNull(
+            findViewById<View>(R.id.btnCoreTrimSplit),
+            videoEditingToolbar?.findViewById<View>(R.id.btnVideoSplit)
+        ).forEach {
+            it.isEnabled = enabled
+            it.alpha = if (enabled) 1.0f else 0.4f
+        }
+    }
+
     private fun splitSelectedVideo() {
         val index = selectedVideoIndex ?: return
-        val globalPos = getGlobalPosition()
-        
-        val sequenceItems = getSequenceItems()
-        if (index < 0 || index >= sequenceItems.size) return
-        
-        val item = sequenceItems[index]
-        
-        // Calculate the clip's starting global position
-        var clipStartGlobal = 0L
-        for (i in 0 until index) {
-            clipStartGlobal += sequenceItems[i].trimmedDurationMs
-        }
-        val clipEndGlobal = clipStartGlobal + item.trimmedDurationMs
-        
-        // Check if the seeker is inside this clip
-        if (globalPos <= clipStartGlobal || globalPos >= clipEndGlobal) {
-            Toast.makeText(this, R.string.toast_seeker_is_not_over_the_selecte, Toast.LENGTH_SHORT).show()
+        if (::player.isInitialized) player.pause()
+        val items = getSequenceItems()
+        val item = items.getOrNull(index) ?: return
+        val offset = playheadOffsetInClip(items, index)
+        if (!SequenceEditor.canSplit(item, offset)) {
+            val message = if (item.proxyUri != null || item.isReversed)
+                "Split isn't supported on a reversed or speed-rendered clip"
+            else "Move the playhead further inside the selected clip"
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             return
         }
-        
-        // Calculate the local split time inside the clip's own timeline
-        val localOffset = globalPos - clipStartGlobal
-        val localSplitTimeMs = item.trimStartMs + localOffset
-        
-        viewModel.splitVideoSegment(index, localSplitTimeMs, item.uri, item.durationMs)
-        selectedVideoIndex = null
-        exitVideoEditingMode()
+        clearInlineTrimDraft()
+        // Keep the right half selected so the end point can be split next.
+        selectedVideoIndex = index + 1
+        viewModel.splitSequenceClip(items, index, offset)
     }
-    
+
+    private fun stepPlayhead(deltaMs: Long) {
+        if (!::player.isInitialized) return
+        player.pause()
+        val target = (getGlobalPosition() + deltaMs).coerceIn(0L, getTotalSequenceDuration())
+        seekToGlobalPosition(target, force = true)
+        syncUiWithPlayer()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        val k = android.view.KeyEvent.KEYCODE_S
+        when {
+            (keyCode == k && !event.isCtrlPressed) ||
+                (keyCode == android.view.KeyEvent.KEYCODE_B && event.isCtrlPressed) -> splitSelectedVideo()
+            keyCode == android.view.KeyEvent.KEYCODE_FORWARD_DEL ||
+                keyCode == android.view.KeyEvent.KEYCODE_DEL -> {
+                // Removing the only clip closes the project, so leave that to the button and its prompt.
+                if (selectedVideoIndex == null || getSequenceItems().size <= 1) return super.onKeyDown(keyCode, event)
+                deleteSelectedVideo()
+            }
+            // One frame at 30 fps.
+            keyCode == android.view.KeyEvent.KEYCODE_COMMA -> stepPlayhead(-33L)
+            keyCode == android.view.KeyEvent.KEYCODE_PERIOD -> stepPlayhead(33L)
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        return true
+    }
+
     private fun clearProjectAndShowImportScreen() {
         if (::player.isInitialized) {
             if (player.isPlaying) player.pause()
@@ -4450,16 +4461,18 @@ class VideoEditingActivity : AppCompatActivity() {
             return
         }
         
-        if (index == 0) {
-            val nextItem = items[1]
-            val newSourceFile = File(nextItem.uri.path ?: nextItem.uri.toString())
-            tempInputFile = newSourceFile
-            originalMainVideoDurationMs = nextItem.durationMs
-            videoFileName = tempInputFile.name
-            videoUri = nextItem.uri
-        }
+        viewModel.deleteSequenceClip(items, index)
 
-        viewModel.deleteSequenceSegment(index)
+        // Deleting the main clip promotes another one; keep the cached source in step.
+        val project = viewModel.project.value
+        val promoted = items.firstOrNull { it.clipId == project?.mainClipId }
+        val path = project?.sourceUri?.path
+        if (promoted != null && path != null && path != tempInputFile.absolutePath) {
+            tempInputFile = File(path)
+            originalMainVideoDurationMs = promoted.durationMs
+            videoFileName = tempInputFile.name
+            videoUri = promoted.uri
+        }
         selectedVideoIndex = null
         exitVideoEditingMode()
     }
@@ -4547,6 +4560,7 @@ class VideoEditingActivity : AppCompatActivity() {
     private fun processMergeVideoUris(selectedVideoUris: List<Uri>) {
         if (selectedVideoUris.isEmpty()) return
         lifecycleScope.launch {
+            showLoading("Preparing media...")
             val mergeItems = withContext(Dispatchers.IO) {
                 selectedVideoUris.mapNotNull { uri ->
                     if (isImageUri(uri)) {
@@ -4561,7 +4575,9 @@ class VideoEditingActivity : AppCompatActivity() {
                             isImage = true
                         )
                     } else {
-                        val tempFile = copyContentUriToTempFile(uri, "merge_video", ".mp4")?.let { persistProjectMedia(it, "merge_video", ".mp4") ?: it }
+                        val tempFile = copyContentUriToTempFile(uri, "merge_video", ".mp4")
+                            ?.let { com.avenged.videoeditor.utils.MediaNormalizer.normalize(this@VideoEditingActivity, it) }
+                            ?.let { persistProjectMedia(it, "merge_video", ".mp4") ?: it }
                         if (tempFile != null) {
                             val tempUri = Uri.fromFile(tempFile)
                             val duration = try {
@@ -4595,6 +4611,7 @@ class VideoEditingActivity : AppCompatActivity() {
                 viewModel.addMergeOperation(mergeItems)
                 Toast.makeText(this@VideoEditingActivity, "${mergeItems.size} clip(s) added to sequence", Toast.LENGTH_SHORT).show()
             } else {
+                loadingScreen.visibility = View.GONE
                 Toast.makeText(this@VideoEditingActivity, R.string.toast_failed_to_load_selected_video, Toast.LENGTH_SHORT).show()
             }
         }
@@ -4628,10 +4645,14 @@ class VideoEditingActivity : AppCompatActivity() {
             var durableSourceUri = uri
             if (projectSourcePath != null) {
                 val sourceFile = File(projectSourcePath)
-                val durableFile = persistProjectMedia(sourceFile, "main_source", getExtensionFromUri(uri) ?: ".mp4")
-                tempInputFile = durableFile ?: sourceFile
+                val usable = if (isImageUri(uri)) sourceFile else
+                    com.avenged.videoeditor.utils.MediaNormalizer.normalize(this@VideoEditingActivity, sourceFile)
+                val extension = if (usable != sourceFile) ".mp4" else getExtensionFromUri(uri) ?: ".mp4"
+                val durableFile = persistProjectMedia(usable, "main_source", extension)
+                tempInputFile = durableFile ?: usable
                 videoFileName = sourceFile.name
-                if (durableFile != null) durableSourceUri = Uri.fromFile(durableFile)
+                if (durableFile != null || usable != sourceFile) durableSourceUri = Uri.fromFile(tempInputFile)
+                videoUri = durableSourceUri
             }
 
             viewModel.initializeProject(durableSourceUri, videoFileName)
@@ -5368,6 +5389,16 @@ class VideoEditingActivity : AppCompatActivity() {
                 }
             })
 
+            lifecycleScope.launch {
+            val originalUri = videoUri
+            if (projectUri == null && !useLocalDraft && originalUri != null && !isImageUri(originalUri)) {
+                showLoading("Preparing media...")
+                val path = getFilePathFromUri(originalUri)
+                if (path != null) {
+                    val usable = com.avenged.videoeditor.utils.MediaNormalizer.normalize(this@VideoEditingActivity, File(path))
+                    if (usable.absolutePath != path) videoUri = Uri.fromFile(usable)
+                }
+            }
             initializeVideoData()
             if (projectUri == null && !useLocalDraft) {
                 val displayName = videoUri!!.lastPathSegment ?: "video"
@@ -5378,6 +5409,7 @@ class VideoEditingActivity : AppCompatActivity() {
                 } else null
                 val savedSourceUri = durableSource?.let { Uri.fromFile(it) } ?: videoUri!!
                 viewModel.initializeProject(savedSourceUri, displayName)
+            }
             }
         }
     }
@@ -5660,6 +5692,7 @@ class VideoEditingActivity : AppCompatActivity() {
 
             textOverlayView?.currentPositionMs = currentGlobalPos
             imageOverlayView?.currentPositionMs = currentGlobalPos
+            updateSplitButtonState()
 
             if (isKeyframeEditingMode) {
                 updateDraggableOverlayFromKeyframes(currentGlobalPos)
@@ -5814,6 +5847,7 @@ class VideoEditingActivity : AppCompatActivity() {
         updateDurationDisplay(globalPos.toInt(), totalDuration.toInt())
         textOverlayView?.currentPositionMs = globalPos
         imageOverlayView?.currentPositionMs = globalPos
+        updateSplitButtonState()
 
         if (isKeyframeEditingMode) {
             updateDraggableOverlayFromKeyframes(globalPos)
@@ -5949,32 +5983,68 @@ class VideoEditingActivity : AppCompatActivity() {
         var filePath: String? = null
         when (uri.scheme) {
             "content" -> {
-                // For content URIs, always copy to cache to avoid Scoped Storage issues
-                filePath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                // Providers (including cloud/gallery document providers) may expose a
+                // display name/MIME type that is not present in the content URI path.
+                // Resolve that metadata before copying so FFmpeg and retrievers receive
+                // a useful file extension instead of an arbitrary .bin suffix.
+                filePath = withContext(Dispatchers.IO) {
+                    var tempFile: File? = null
                     try {
-                        // Preserve the source media extension. This helper is shared by
-                        // video, audio and image imports, so never force every URI to .mp4.
-                        val extension = getExtensionFromUri(uri)
+                        var displayName: String? = null
+                        try {
+                            contentResolver.query(
+                                uri,
+                                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                                null, null, null
+                            )?.use { cursor ->
+                                if (cursor.moveToFirst()) {
+                                    val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                    if (index >= 0) displayName = cursor.getString(index)
+                                }
+                            }
+                        } catch (metadataError: Exception) {
+                            Log.w("PathError", "Could not read imported media display name: ${metadataError.message}")
+                        }
+
+                        val nameExtension = displayName?.substringAfterLast('.', "")
+                            ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) }
+                            ?.let { ".$it" }
+                        val mimeExtension = getExtensionFromUri(uri)
                             ?.takeIf { it.matches(Regex("\\.[A-Za-z0-9]{1,8}")) }
-                            ?: ".bin"
-                        val tempFile = File(cacheDir, "imported_media_${System.currentTimeMillis()}$extension")
-                        val inputStream = contentResolver.openInputStream(uri)
-                        if (inputStream == null) {
-                            Log.e("PathError", "openInputStream returned null for URI: $uri")
+                        val extension = nameExtension ?: mimeExtension ?: ".bin"
+                        val destinationFile = File(cacheDir, "imported_media_${System.nanoTime()}$extension")
+                        tempFile = destinationFile
+
+                        // openInputStream is the normal route. Some document providers
+                        // expose data only through an AssetFileDescriptor, so try that
+                        // route as a fallback rather than failing the whole import.
+                        val input = try {
+                            contentResolver.openInputStream(uri)
+                        } catch (streamError: Exception) {
+                            Log.w("PathError", "openInputStream failed; trying asset descriptor: ${streamError.message}")
+                            null
+                        } ?: contentResolver.openAssetFileDescriptor(uri, "r")?.createInputStream()
+
+                        if (input == null) {
+                            Log.e("PathError", "No readable stream for URI=$uri, MIME=${contentResolver.getType(uri)}, name=$displayName")
+                            destinationFile.delete()
                             return@withContext null
                         }
-                        val copiedBytes = inputStream.use { input ->
-                            tempFile.outputStream().use { output -> input.copyTo(output) }
+
+                        val copiedBytes = input.use { source ->
+                            destinationFile.outputStream().buffered().use { output -> source.copyTo(output) }
                         }
-                        if (tempFile.isFile && copiedBytes > 0L && tempFile.length() == copiedBytes) {
-                            tempFile.absolutePath
+                        if (copiedBytes > 0L && destinationFile.isFile && destinationFile.length() == copiedBytes) {
+                            Log.i("PathInfo", "Imported URI copy succeeded: name=$displayName, mime=${contentResolver.getType(uri)}, bytes=$copiedBytes")
+                            destinationFile.absolutePath
                         } else {
-                            tempFile.delete()
-                            Log.e("PathError", "File copy failed or file is empty for URI: $uri")
+                            destinationFile.delete()
+                            Log.e("PathError", "Imported URI copy was empty/incomplete: URI=$uri, name=$displayName, bytes=$copiedBytes")
                             null
                         }
                     } catch (e: Exception) {
-                        Log.e("PathError", "Failed to copy file from URI: ${e.message}")
+                        tempFile?.delete()
+                        Log.e("PathError", "Failed to copy URI=$uri, MIME=${runCatching { contentResolver.getType(uri) }.getOrNull()}: ${e.message}", e)
                         null
                     }
                 }
@@ -6277,6 +6347,7 @@ class VideoEditingActivity : AppCompatActivity() {
         player.prepare()
         
         seekToGlobalPosition(globalPos, force = true)
+        updateSplitButtonState()
         if (wasPlaying) player.play()
 
 
@@ -6555,6 +6626,12 @@ class VideoEditingActivity : AppCompatActivity() {
                 }
             }
 
+            if (index > 0) {
+                // Cut marker on each segment boundary.
+                val marker = View(this).apply { setBackgroundColor(android.graphics.Color.WHITE) }
+                val markerWidth = (2 * resources.displayMetrics.density).toInt()
+                segmentView.addView(marker, FrameLayout.LayoutParams(markerWidth, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
             sequenceTrackContainer.addView(segmentView)
             accumulatedStartMs += item.trimmedDurationMs
         }

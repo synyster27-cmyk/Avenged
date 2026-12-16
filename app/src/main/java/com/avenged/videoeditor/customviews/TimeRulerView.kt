@@ -50,7 +50,7 @@ class TimeRulerView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (videoDurationMs <= 0 || width <= 0) return
+        if (videoDurationMs <= 0 || width <= 0 || height <= 0) return
 
         val msPerPixel = videoDurationMs.toFloat() / width
         if (msPerPixel <= 0f) return
@@ -84,9 +84,17 @@ class TimeRulerView @JvmOverloads constructor(
         val textY = 12f * density // Draw text near the top
         val tickBottom = heightVal - 2f * density
 
-        // Draw minor and major ticks
-        var currentMs = 0L
-        while (currentMs <= videoDurationMs) {
+        // Draw only ticks intersecting the visible canvas area. Timeline content can
+        // represent hours of media; iterating from zero on every scroll invalidation
+        // made the cost proportional to the entire project instead of the viewport.
+        val clip = canvas.clipBounds
+        val visibleLeftMs = (clip.left.coerceAtLeast(0) * msPerPixel).toLong()
+            .coerceIn(0L, videoDurationMs)
+        val visibleRightMs = (clip.right.coerceAtLeast(0) * msPerPixel).toLong()
+            .coerceIn(0L, videoDurationMs)
+        val firstTickMs = (visibleLeftMs / minorStepMs) * minorStepMs
+        var currentMs = firstTickMs
+        while (currentMs <= visibleRightMs) {
             val x = currentMs / msPerPixel
 
             if (currentMs % stepMs == 0L) {

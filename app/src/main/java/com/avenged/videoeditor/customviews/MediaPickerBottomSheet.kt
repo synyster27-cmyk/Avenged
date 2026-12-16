@@ -32,6 +32,9 @@ import com.google.android.material.chip.ChipGroup
 import com.avenged.videoeditor.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -78,6 +81,8 @@ class MediaPickerBottomSheet : BottomSheetDialogFragment() {
     private var selectedAlbum: String = "All"
     private var currentMediaType: MediaType = MediaType.VIDEO
     private var adapter: MediaAdapter? = null
+    // Only the newest media query should publish results to the picker.
+    private var mediaLoadJob: Job? = null
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -190,6 +195,12 @@ class MediaPickerBottomSheet : BottomSheetDialogFragment() {
         dialog?.behavior?.skipCollapsed = true
     }
 
+    override fun onDestroyView() {
+        mediaLoadJob?.cancel()
+        mediaLoadJob = null
+        super.onDestroyView()
+    }
+
     private fun checkPermissionsAndLoadMedia() {
         if (hasRequiredPermissions()) {
             btnGrantPermission.visibility = View.GONE
@@ -295,9 +306,13 @@ class MediaPickerBottomSheet : BottomSheetDialogFragment() {
         albumBuckets.clear()
         adapter?.notifyDataSetChanged()
 
-        lifecycleScope.launch(Dispatchers.IO) {
+        mediaLoadJob?.cancel()
+        mediaLoadJob = lifecycleScope.launch(Dispatchers.IO) {
             val items = queryMediaStoreMedia(type)
+            currentCoroutineContext().ensureActive()
             withContext(Dispatchers.Main) {
+                // A cancelled/obsolete query must never replace the currently selected tab.
+                if (!isAdded || type != currentMediaType) return@withContext
                 pbLoading.visibility = View.GONE
                 allFetchedItems.addAll(items)
 

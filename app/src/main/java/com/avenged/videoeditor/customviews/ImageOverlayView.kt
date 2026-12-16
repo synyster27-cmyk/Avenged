@@ -38,6 +38,10 @@ class ImageOverlayView @JvmOverloads constructor(
     private val reusableIntArrays = mutableMapOf<String, IntArray>()
     
     private val pendingFetches = mutableSetOf<String>()
+    // Media decoders and Movie are not thread-safe. All access to these resources
+    // (including cache teardown) is serialized through this lock.
+    private val mediaResourceLock = Any()
+    private val videoDurationCache = mutableMapOf<String, Long>()
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     private var videoWidth = 0
@@ -118,18 +122,21 @@ class ImageOverlayView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        for (retriever in retrieverCache.values) {
-            try {
-                retriever.release()
-            } catch (e: Exception) {
-                e.printStackTrace()
+        synchronized(mediaResourceLock) {
+            retrieverCache.values.forEach { retriever ->
+                try { retriever.release() } catch (_: Exception) { }
             }
+            retrieverCache.clear()
+            movieCache.clear()
+            videoDurationCache.clear()
         }
-        retrieverCache.clear()
+        lastFrameCache.values.forEach { (_, bitmap) ->
+            if (!bitmap.isRecycled && reusableBitmaps.values.none { it === bitmap }) bitmap.recycle()
+        }
         lastFrameCache.clear()
-        movieCache.clear()
+        bitmapCache.values.forEach { if (!it.isRecycled) it.recycle() }
         bitmapCache.clear()
-        reusableBitmaps.values.forEach { it.recycle() }
+        reusableBitmaps.values.forEach { if (!it.isRecycled) it.recycle() }
         reusableBitmaps.clear()
         reusableIntArrays.clear()
         pendingFetches.clear()
@@ -316,12 +323,15 @@ class ImageOverlayView @JvmOverloads constructor(
                 var effectiveTimeMs = (relativeTimeMs * speed).toLong()
                 
                 if (isGif) {
-                    var movie = movieCache[op.imageUri.toString()]
-                    if (movie == null) {
-                        try {
-                            movie = android.graphics.Movie.decodeFile(path)
-                            if (movie != null) movieCache[op.imageUri.toString()] = movie
-                        } catch (e: Exception) { }
+                    var movie: android.graphics.Movie? = null
+                    synchronized(mediaResourceLock) {
+                        movie = movieCache[op.imageUri.toString()]
+                        if (movie == null) {
+                            try {
+                                movie = android.graphics.Movie.decodeFile(path)
+                                if (movie != null) movieCache[op.imageUri.toString()] = movie
+                            } catch (_: Exception) { }
+                        }
                     }
                     if (movie != null && movie.duration() > 0) {
                         effectiveTimeMs = if (op.isLooping) {
@@ -331,18 +341,23 @@ class ImageOverlayView @JvmOverloads constructor(
                         }
                     }
                 } else {
-                    var retriever = retrieverCache[op.imageUri.toString()]
-                    if (retriever == null) {
-                        try {
-                            retriever = android.media.MediaMetadataRetriever()
-                            retriever.setDataSource(path)
-                            retrieverCache[op.imageUri.toString()] = retriever
-                        } catch (e: Exception) { }
-                    }
-                    if (retriever != null) {
-                        val durationStr = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
-                        val durationMs = durationStr?.toLongOrNull() ?: 1L
-                        effectiveTimeMs = if (op.isLooping && durationMs > 0) effectiveTimeMs % durationMs else effectiveTimeMs
+                    val mediaKey = op.imageUri.toString()
+                    synchronized(mediaResourceLock) {
+                        var retriever = retrieverCache[mediaKey]
+                        if (retriever == null) {
+                            try {
+                                retriever = android.media.MediaMetadataRetriever().also {
+                                    it.setDataSource(path)
+                                    retrieverCache[mediaKey] = it
+                                }
+                            } catch (_: Exception) { }
+                        }
+                        if (retriever != null) {
+                            val durationMs = videoDurationCache.getOrPut(mediaKey) {
+                                retriever!!.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 1L
+                            }
+                            effectiveTimeMs = if (op.isLooping && durationMs > 0) effectiveTimeMs % durationMs else effectiveTimeMs
+                        }
                     }
                 }
                 
@@ -357,44 +372,53 @@ class ImageOverlayView @JvmOverloads constructor(
                     // Need a new frame
                     if (!pendingFetches.contains(op.id)) {
                         pendingFetches.add(op.id)
+                        val requestedPositionMs = currentPositionMs
                         scope.launch(Dispatchers.Default) {
                             var bitmap: Bitmap? = null
-                            if (isGif) {
-                                val movie = movieCache[op.imageUri.toString()]
-                                if (movie != null && movie.width() > 0 && movie.height() > 0) {
-                                    try {
-                                        var tempBitmap = reusableBitmaps["${op.id}_gif"]
-                                        if (tempBitmap == null || tempBitmap.width != movie.width() || tempBitmap.height != movie.height()) {
-                                            tempBitmap = Bitmap.createBitmap(movie.width(), movie.height(), Bitmap.Config.ARGB_8888)
-                                            reusableBitmaps["${op.id}_gif"] = tempBitmap
-                                        }
-                                        tempBitmap.eraseColor(android.graphics.Color.TRANSPARENT)
-                                        val tempCanvas = Canvas(tempBitmap)
-                                        movie.setTime(effectiveTimeMs.toInt())
-                                        movie.draw(tempCanvas, 0f, 0f)
-                                        bitmap = tempBitmap
-                                    } catch (e: Exception) { }
-                                }
-                            } else {
-                                val retriever = retrieverCache[op.imageUri.toString()]
-                                if (retriever != null) {
-                                    try {
-                                        // Use OPTION_CLOSEST instead of OPTION_CLOSEST_SYNC to get accurate frames rather than choppy I-frames
-                                        bitmap = retriever.getFrameAtTime(effectiveTimeMs * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
-                                    } catch (e: Exception) { }
+                            synchronized(mediaResourceLock) {
+                                if (isGif) {
+                                    val movie = movieCache[op.imageUri.toString()]
+                                    if (movie != null && movie.width() > 0 && movie.height() > 0) {
+                                        try {
+                                            // Return an owned frame: never expose the mutable GIF working bitmap
+                                            // to onDraw while the next GIF frame is being rendered.
+                                            val frame = Bitmap.createBitmap(movie.width(), movie.height(), Bitmap.Config.ARGB_8888)
+                                            movie.setTime(effectiveTimeMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
+                                            movie.draw(Canvas(frame), 0f, 0f)
+                                            bitmap = frame
+                                        } catch (_: Exception) { }
+                                    }
+                                } else {
+                                    val retriever = retrieverCache[op.imageUri.toString()]
+                                    if (retriever != null) {
+                                        try {
+                                            // OPTION_CLOSEST preserves the existing frame-accuracy behavior.
+                                            bitmap = retriever.getFrameAtTime(effectiveTimeMs * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
+                                        } catch (_: Exception) { }
+                                    }
                                 }
                             }
                             
                             if (bitmap != null && op.chromaKeyColor != null) {
-                                bitmap = applyChromaKey(bitmap, op.chromaKeyColor!!, op.chromaKeySimilarity, cacheKey)
+                                val decodedFrame = bitmap!!
+                                val keyedFrame = synchronized(mediaResourceLock) {
+                                    applyChromaKey(decodedFrame, op.chromaKeyColor!!, op.chromaKeySimilarity, cacheKey)
+                                        .copy(Bitmap.Config.ARGB_8888, false)
+                                }
+                                if (decodedFrame !== keyedFrame && !decodedFrame.isRecycled) decodedFrame.recycle()
+                                bitmap = keyedFrame
                             }
                             
                             withContext(Dispatchers.Main) {
-                                if (bitmap != null) {
-                                    lastFrameCache[cacheKey] = Pair(effectiveTimeMs, bitmap)
+                                val stillRelevant = kotlin.math.abs(currentPositionMs - requestedPositionMs) < 120L
+                                if (bitmap != null && stillRelevant && isAttachedToWindow) {
+                                    val previous = lastFrameCache.put(cacheKey, Pair(effectiveTimeMs, bitmap))
+                                    if (previous != null && previous.second !== bitmap && !previous.second.isRecycled) previous.second.recycle()
+                                } else if (bitmap != null && !bitmap.isRecycled) {
+                                    bitmap.recycle()
                                 }
                                 pendingFetches.remove(op.id)
-                                invalidate() // redraw with new frame
+                                if (isAttachedToWindow) invalidate()
                             }
                         }
                     }

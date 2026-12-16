@@ -81,12 +81,45 @@ class TrackTrimView @JvmOverloads constructor(
         color = Color.WHITE
         style = Paint.Style.FILL
     }
-    
+    // Reused drawing objects: this view redraws frequently while the timeline scrolls.
+    private val keyframePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FFD700")
+        style = Paint.Style.FILL
+    }
+    private val selectionOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#1AFF4081")
+        style = Paint.Style.FILL
+    }
+    private val trimMarkerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        strokeWidth = 3f * resources.displayMetrics.density
+        style = Paint.Style.STROKE
+    }
+    private val trimTagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF4081")
+        style = Paint.Style.FILL
+    }
+    private val trimLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 10f * resources.displayMetrics.scaledDensity
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+    }
+    private val gripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#4D000000")
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+    }
+    private val labelTextPaint = android.text.TextPaint(textPaint)
+    private val diamondPath = android.graphics.Path()
+    private val selectionRectF = RectF()
+    private val leftTagRectF = RectF()
+    private val rightTagRectF = RectF()
     private val rectF = RectF()
     private val thumbnailRectF = RectF()
     // Visible handle width remains compact; touch hit area is intentionally much larger.
     private val handleWidth = 24f * resources.displayMetrics.density
-    private val handleHitRadius = 24f * resources.displayMetrics.density
+    private val handleHitRadius = 8f * resources.displayMetrics.density
 
     private var dragTarget = DragTarget.NONE
     private var lastTouchX = 0f
@@ -151,14 +184,10 @@ class TrackTrimView @JvmOverloads constructor(
                     borderPaint.strokeWidth = 10f
                     // Inset the rect so the stroke doesn't get clipped by the parent FrameLayout
                     val inset = borderPaint.strokeWidth / 2f
-                    val selRect = RectF(rectF.left + inset, rectF.top + inset, rectF.right - inset, rectF.bottom - inset)
-                    canvas.drawRect(selRect, borderPaint)
-                    
-                    val overlay = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#33FF2A6D")
-                        style = Paint.Style.FILL
-                    }
-                    canvas.drawRect(selRect, overlay)
+                    selectionRectF.set(rectF.left + inset, rectF.top + inset, rectF.right - inset, rectF.bottom - inset)
+                    canvas.drawRect(selectionRectF, borderPaint)
+                    selectionOverlayPaint.color = Color.parseColor("#33FF2A6D")
+                    canvas.drawRect(selectionRectF, selectionOverlayPaint)
                 }
             }
         } else {
@@ -176,8 +205,11 @@ class TrackTrimView @JvmOverloads constructor(
             
             if (audioAmplitudes != null && audioAmplitudes!!.isNotEmpty()) {
                 val amps = audioAmplitudes!!
-                var x = startX + handleWidth + 4f
-                val waveSpacing = 6f // Closer spacing for real waveforms
+                // Respect the current viewport clip. A long audio clip can be much
+                // wider than the screen; drawing off-screen samples wastes UI-thread time.
+                val visibleClip = canvas.clipBounds
+                var x = maxOf(startX + handleWidth + 4f, visibleClip.left.toFloat())
+                val waveSpacing = 6f // Preserve existing waveform density
                 
                 // Map the time at pixel x to an index in audioAmplitudes
                 while (x < endX - handleWidth) {
@@ -198,7 +230,8 @@ class TrackTrimView @JvmOverloads constructor(
                 }
             } else {
                 // Fallback to procedural wave if no data
-                var x = startX + handleWidth + 4f
+                val visibleClip = canvas.clipBounds
+                var x = maxOf(startX + handleWidth + 4f, visibleClip.left.toFloat())
                 val waveSpacing = 12f
                 var timeOffset = 0f
                 while (x < endX - handleWidth) {
@@ -233,14 +266,9 @@ class TrackTrimView @JvmOverloads constructor(
         if (keyframes.isNotEmpty()) {
             canvas.save()
             canvas.clipRect(rectF)
-            val kfPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#FFD700") // Gold color for keyframes
-                style = Paint.Style.FILL
-            }
             val size = 12f // size of the diamond
             val halfSize = size / 2f
             val yPos = height - 12f // Draw near the bottom like beat markers
-            val diamondPath = android.graphics.Path()
 
             for (kfTimeMs in keyframes) {
                 val kfX = startX + (kfTimeMs / msPerPixel)
@@ -251,7 +279,7 @@ class TrackTrimView @JvmOverloads constructor(
                     diamondPath.lineTo(kfX, yPos + halfSize)
                     diamondPath.lineTo(kfX - halfSize, yPos)
                     diamondPath.close()
-                    canvas.drawPath(diamondPath, kfPaint)
+                    canvas.drawPath(diamondPath, keyframePaint)
                 }
             }
             canvas.restore()
@@ -265,10 +293,7 @@ class TrackTrimView @JvmOverloads constructor(
                 canvas.drawRoundRect(rectF, 12f, 12f, borderPaint)
                 
                 // Draw a subtle 10% opacity pink overlay inside the track
-                val selectionOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.parseColor("#1AFF4081")
-                    style = Paint.Style.FILL
-                }
+                selectionOverlayPaint.color = Color.parseColor("#1AFF4081")
                 canvas.drawRoundRect(rectF, 12f, 12f, selectionOverlayPaint)
             } else {
                 borderPaint.color = Color.parseColor("#33FFFFFF") // Subtle 20% opacity white outline
@@ -300,10 +325,9 @@ class TrackTrimView @JvmOverloads constructor(
             val padding = 16f
             val maxTextWidth = (endX - startX) - (textStartX - startX) - handleWidth - padding
             if (maxTextWidth > 20f) {
-                val textPaintObj = android.text.TextPaint(textPaint)
                 val textToDraw = android.text.TextUtils.ellipsize(
                     trackLabel,
-                    textPaintObj,
+                    labelTextPaint,
                     maxTextWidth,
                     android.text.TextUtils.TruncateAt.END
                 ).toString()
@@ -311,6 +335,28 @@ class TrackTrimView @JvmOverloads constructor(
                 val textY = height / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
                 canvas.drawText(textToDraw, textStartX, textY, textPaint)
             }
+        }
+
+        // CapCut-style non-destructive trim preview: keep the full source strip
+        // visible, dim only the portions outside the selected IN/OUT range.
+        if (isMainVideoTrack && isSelectedTrack && isTrimEnabled) {
+            val dimColor = Color.argb(178, 8, 10, 14)
+            dimPaint.color = dimColor
+            if (startX > 0f) canvas.drawRect(0f, 0f, startX, height.toFloat(), dimPaint)
+            if (endX < width.toFloat()) canvas.drawRect(endX, 0f, width.toFloat(), height.toFloat(), dimPaint)
+
+            val density = resources.displayMetrics.density
+            val tagWidth = 30f * density
+            val tagHeight = 18f * density
+            val top = 3f * density
+            canvas.drawLine(startX, 0f, startX, height.toFloat(), trimMarkerPaint)
+            canvas.drawLine(endX, 0f, endX, height.toFloat(), trimMarkerPaint)
+            leftTagRectF.set(startX, top, startX + tagWidth, top + tagHeight)
+            rightTagRectF.set(endX - tagWidth, top, endX, top + tagHeight)
+            canvas.drawRoundRect(leftTagRectF, 4f * density, 4f * density, trimTagPaint)
+            canvas.drawRoundRect(rightTagRectF, 4f * density, 4f * density, trimTagPaint)
+            canvas.drawText("IN", leftTagRectF.centerX(), top + tagHeight * 0.68f, trimLabelPaint)
+            canvas.drawText("OUT", rightTagRectF.centerX(), top + tagHeight * 0.68f, trimLabelPaint)
         }
 
         if (isTrimEnabled) {
@@ -326,11 +372,6 @@ class TrackTrimView @JvmOverloads constructor(
             canvas.drawRect(endX - currentHandleWidth, 0f, endX, height.toFloat(), handlePaint)
 
             // Draw vertical grip lines on the handles
-            val gripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#4D000000") // Subtle dark overlay for grips
-                style = Paint.Style.STROKE
-                strokeWidth = 3f
-            }
             // Left handle grip lines
             val leftMidX = startX + currentHandleWidth / 2f
             canvas.drawLine(leftMidX - 4f, height * 0.3f, leftMidX - 4f, height * 0.7f, gripPaint)
@@ -345,9 +386,10 @@ class TrackTrimView @JvmOverloads constructor(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (videoDurationMs <= 0) return false
+        if (videoDurationMs <= 0 || width <= 0 || height <= 0) return false
 
         val msPerPixel = customMsPerPixel ?: (videoDurationMs.toFloat() / width)
+        if (msPerPixel <= 0f || !msPerPixel.isFinite()) return false
         val startX = startTimeMs / msPerPixel
         val endX = endTimeMs / msPerPixel
 
@@ -355,12 +397,19 @@ class TrackTrimView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 lastTouchX = event.x
                 downTouchX = event.x
+                // Keep edge hit targets tight and choose the nearest edge when a short
+                // clip makes the left/right hit zones overlap. Previously the left edge
+                // always won that overlap, so touching near the right edge could collapse
+                // the clip unexpectedly.
+                val leftDistance = kotlin.math.abs(event.x - startX)
+                val rightDistance = kotlin.math.abs(event.x - endX)
+                val edgeHitWidth = handleWidth + handleHitRadius
+                val hitLeft = isTrimEnabled && leftDistance <= edgeHitWidth
+                val hitRight = isTrimEnabled && rightDistance <= edgeHitWidth
                 dragTarget = when {
-                    // The clip edges get generous, density-aware hit targets for reliable trimming.
-                    isTrimEnabled && event.x >= startX - handleHitRadius &&
-                        event.x <= startX + handleWidth + handleHitRadius -> DragTarget.LEFT
-                    isTrimEnabled && event.x >= endX - handleWidth - handleHitRadius &&
-                        event.x <= endX + handleHitRadius -> DragTarget.RIGHT
+                    hitLeft && hitRight -> if (leftDistance <= rightDistance) DragTarget.LEFT else DragTarget.RIGHT
+                    hitLeft -> DragTarget.LEFT
+                    hitRight -> DragTarget.RIGHT
                     event.x >= startX && event.x <= endX -> DragTarget.CENTER
                     else -> DragTarget.NONE
                 }
@@ -432,10 +481,11 @@ class TrackTrimView @JvmOverloads constructor(
                             onTrimChanged?.invoke(startTimeMs, endTimeMs, dragTarget)
                         }
                     }
+                    val finishedTarget = dragTarget
                     dragTarget = DragTarget.NONE
                     isDraggingHandle = false
                     parent?.requestDisallowInterceptTouchEvent(false)
-                    if (dragTarget == DragTarget.LEFT || dragTarget == DragTarget.RIGHT) {
+                    if (finishedTarget == DragTarget.LEFT || finishedTarget == DragTarget.RIGHT) {
                         onDragStateChanged?.invoke(false)
                     }
                 }
