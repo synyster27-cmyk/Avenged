@@ -1,0 +1,46 @@
+Avenged CapCut-style trim integration — Step 6
+
+Baseline: Avenged-CapCut-Style-Trim-Integration-v6.zip
+
+Added a dedicated Precision Trim bottom sheet, opened from the existing inline trim controls.
+- Displays a magnified source-frame strip centered around the staged IN/OUT range.
+- Extracts up to 24 lightweight thumbnail frames on Dispatchers.IO using MediaMetadataRetriever.
+- Teal IN and amber OUT handles can be dragged independently.
+- Dragging snaps to the detected source-frame interval; the zoom window pans as a handle approaches its edge.
+- The exact staged IN/OUT timestamps update while dragging.
+- The existing timeline clip range, clip width, following clip positions, ruler width, and total timeline duration update without rebuilding the timeline views.
+- The existing video preview pauses and seeks to the adjusted boundary with a short debounce, keeping preview movement synchronized with handle movement.
+- Preview, Apply, and Cancel use the existing staged trim state and updateClipTrimById workflow. Apply remains non-destructive/undoable through the existing view-model path; Cancel discards the staged trim.
+- Thumbnail bitmaps are released when the sheet closes.
+
+Files changed from v6:
+- app/src/main/java/com/avenged/videoeditor/VideoEditingActivity.kt
+- app/src/main/java/com/avenged/videoeditor/customviews/PrecisionTrimView.kt (new)
+- app/src/main/res/layout/video_editing_toolbar.xml
+- TRIM_BEHAVIOR_TRANSFER_NOTES.txt
+
+Preserved existing split, delete, crop, speed, and normal timeline editing responsibilities.
+
+Validation: ZIP integrity and XML parsing are checked. Android/Gradle compilation and on-device playback/gesture testing have not been verified in this environment. Frame extraction depends on the source container exposing decodable video frames; if extraction fails, the strip falls back to a neutral frame grid while trim handles remain usable. Preview seeks within the currently committed playback clip; newly exposed source frames outside that committed range still require Apply before they can be previewed in the current player playlist.
+
+Avenged CapCut-style trim integration — Step 8
+
+Baseline: Avenged-CapCut-Style-Trim-Integration-v8.zip
+
+Added a temporary original-source playback session to the Precision Trim panel.
+- Added explicit Play source / Resume source and Pause controls.
+- Creates a separate ExoPlayer instance using the selected clip's original media URI and seeks to the selected source timestamp before playback.
+- The temporary player is attached to the existing preview surface while auditioning, so footage before/after the committed trim can play continuously rather than appearing only as extracted still frames.
+- Dragging IN/OUT while source audition is active seeks the temporary player to the new source timestamp, including timestamps outside the committed range.
+- The editor's main ExoPlayer playlist is paused but not modified. Its original global playhead position is saved before auditioning.
+- Closing the Precision Trim panel releases the temporary player, reattaches the editor player, and restores the saved global playhead position.
+- The temporary player is paused on activity pause and released on activity destruction.
+- Source playback errors are shown in the trim panel without closing the editor.
+
+Files changed from v8:
+- app/src/main/java/com/avenged/videoeditor/VideoEditingActivity.kt
+- TRIM_BEHAVIOR_TRANSFER_NOTES.txt
+
+Preserved staged Apply/Cancel behavior and the existing Split, Delete, Crop, Speed, and timeline systems.
+
+Validation: ZIP integrity and XML parsing are checked. Gradle compilation and on-device source playback testing remain unverified because the Gradle 8.9 wrapper distribution cannot be downloaded in this environment (services.gradle.org DNS/network failure). Temporary playback requires the original source URI to remain readable and the device decoder to support the media format.

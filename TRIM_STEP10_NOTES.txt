@@ -1,0 +1,25 @@
+AVENGED — STEP 10: AUDIO-AWARE PRECISION TRIMMING
+
+Baseline: Avenged-CapCut-Style-Trim-Integration-v10.zip
+
+Implemented:
+- Added TrimAudioWaveformView: renders source-audio amplitude bars across the full original clip duration.
+- Shows the staged IN/OUT selection over the waveform and a moving source playhead.
+- Dragging/tapping the waveform scrubs the original source timeline. The temporary ExoPlayer plays audio while the user drags and pauses on release; video remains on the same source timestamp.
+- Waveform range markers update whenever the filmstrip IN/OUT handles change.
+- The waveform playhead follows temporary source playback, including IN-to-OUT audition and loop playback.
+- Uses the existing FFmpegKit-based AudioWaveformExtractor for original video audio.
+- Changed waveform PCM processing to stream the temporary PCM file in chunks rather than loading the full decoded audio into memory, reducing peak memory use for long videos.
+- Keeps the staged trim non-destructive; Apply/Cancel behavior and the main edited playlist remain unchanged.
+- Waveform extraction failure (e.g. no audio stream or inaccessible media) is shown as a status message rather than crashing the trim panel.
+
+Files changed from v10:
+- app/src/main/java/com/avenged/videoeditor/VideoEditingActivity.kt
+- app/src/main/java/com/avenged/videoeditor/utils/AudioWaveformExtractor.kt
+
+New file:
+- app/src/main/java/com/avenged/videoeditor/customviews/TrimAudioWaveformView.kt
+
+Validation:
+- ZIP integrity and source-level structural checks should be performed after packaging.
+- Android Gradle compilation/device testing have not been confirmed. Do not treat this ZIP as a verified APK build.

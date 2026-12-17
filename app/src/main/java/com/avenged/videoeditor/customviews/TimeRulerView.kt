@@ -1,12 +1,14 @@
 package com.avenged.videoeditor.customviews
 
 import android.content.Context
+import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.View
+import android.view.MotionEvent
 import java.util.Locale
 
 class TimeRulerView @JvmOverloads constructor(
@@ -16,6 +18,8 @@ class TimeRulerView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private var videoDurationMs: Long = 0L
+    /** Called with the timeline time represented by the touched ruler position. */
+    var onTimeSelected: ((Long) -> Unit)? = null
 
     private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#3F3F4A") // outline
@@ -46,6 +50,36 @@ class TimeRulerView @JvmOverloads constructor(
     fun setVideoDuration(durationMs: Long) {
         this.videoDurationMs = durationMs
         invalidate()
+    }
+
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (videoDurationMs <= 0L || width <= 0) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val timeMs = (event.x.coerceIn(0f, width.toFloat()) / width * videoDurationMs)
+                    .toLong().coerceIn(0L, videoDurationMs)
+                onTimeSelected?.invoke(timeMs)
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 
     override fun onDraw(canvas: Canvas) {

@@ -233,6 +233,11 @@ sealed class EditOperation : Serializable {
         val isMirrored: Boolean = false,
         val maskConfig: MaskConfig = MaskConfig(),
         val isImage: Boolean = false,
+        /** Independent source-audio trim points; defaults follow the video trim. */
+        val audioTrimStartMs: Long = trimStartMs,
+        val audioTrimEndMs: Long = trimEndMs,
+        val audioFadeInMs: Long = 0L,
+        val audioFadeOutMs: Long = 0L,
         /** Persistent identity used to keep clip-specific edits attached during reordering. */
         val clipId: String = java.util.UUID.randomUUID().toString()
     ) : Serializable {

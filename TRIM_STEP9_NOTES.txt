@@ -1,0 +1,12 @@
+AVENGED — CAPCUT-STYLE TRIM STEP 9
+
+Implemented on top of Avenged-CapCut-Style-Trim-Integration-v9.zip.
+
+- Precision Trim now has a Play IN -> OUT action. It starts the isolated original-source player at the staged IN point.
+- A lightweight main-thread monitor checks the source player's position and stops at the staged OUT boundary. The staged range is read dynamically, so changing IN/OUT while the range audition is active updates the boundary.
+- Loop: Off stops at OUT. Loop: On seeks back to the current staged IN and repeats until paused or the panel closes.
+- Pause cancels range monitoring and pauses the isolated player. Play IN -> OUT can replay the staged range.
+- The main edited playlist remains untouched. Apply/Cancel remain the only commit/discard actions.
+- Closing Precision Trim cancels the monitor, releases the source player, and restores the editor player/playhead using the existing restoration path.
+
+Validation: source-level edits and ZIP structure/integrity checks only. Android Gradle compilation and device playback were not verified in this environment.

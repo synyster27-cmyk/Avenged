@@ -1,0 +1,15 @@
+STEP 11 — AUDIO WAVEFORM PRECISION EDITING
+
+Implemented on top of the complete Step 10 project.
+
+- Added independent AUDIO IN and AUDIO OUT handles to the source waveform for imported timeline clips. They are visually distinct from the video IN/OUT markers.
+- Audio handle movement snaps to the source frame grid using the detected source FPS.
+- Added independent audio fade-in and fade-out duration controls (0–5000 ms).
+- During original-source preview, the temporary player applies a live volume envelope for the selected audio range and fade durations. The player volume is restored when the precision-trim panel closes.
+- Audio IN/OUT and fade values are stored on the corresponding MergeItem, keyed by persistent clip ID, so clip reordering does not detach the settings.
+- Export filter graph trims the imported clip's audio independently from its video trim, applies fade-in/fade-out, delays audio when its IN point is later than the video IN point, and pads/trims the audio to the clip's video duration for timeline synchronization.
+- Older saved projects with no valid audio range fall back to the existing video trim range.
+
+Scope note: independent audio editing is currently enabled for imported timeline clips. The primary source clip's audio continues to follow its existing video trim; independent source-clip audio handles/fades are not yet persisted.
+
+Verification: ZIP integrity and source-level consistency checks only. A successful Android Gradle build and on-device audio/export test have not been confirmed in this environment.

@@ -6,8 +6,8 @@ import com.antonkarpenko.ffmpegkit.FFmpegKit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
+import java.io.BufferedInputStream
+import java.io.FileInputStream
 
 object AudioWaveformExtractor {
 
@@ -35,44 +35,51 @@ object AudioWaveformExtractor {
                 return@withContext null
             }
             
-            // Read the PCM file bytes
-            val bytes = pcmFile.readBytes()
-            val shortBuffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-            val totalSamples = shortBuffer.capacity()
-            
-            if (totalSamples == 0) return@withContext null
-            
+            // Stream the PCM file instead of loading it all into memory. This keeps
+            // waveform extraction safe for long source videos on mobile devices.
+            val totalSamples = (pcmFile.length() / 2L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            if (totalSamples <= 0) return@withContext null
+
             val result = FloatArray(targetSamples)
-            val samplesPerBucket = Math.max(1, totalSamples / targetSamples)
-            
-            var maxGlobalAmp = 0f
-            
-            // Chunk the samples and find the peak amplitude for each bucket
-            for (i in 0 until targetSamples) {
-                var maxLocalAmp = 0f
-                val startIdx = i * samplesPerBucket
-                val endIdx = Math.min(startIdx + samplesPerBucket, totalSamples)
-                
-                for (j in startIdx until endIdx) {
-                    val amp = Math.abs(shortBuffer.get(j).toFloat())
-                    if (amp > maxLocalAmp) {
-                        maxLocalAmp = amp
+            val maxPerBucket = FloatArray(targetSamples)
+            val buffer = ByteArray(64 * 1024)
+            var sampleIndex = 0
+            var pendingLowByte = -1
+            BufferedInputStream(FileInputStream(pcmFile)).use { input ->
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count <= 0) break
+                    var offset = 0
+                    if (pendingLowByte >= 0 && count > 0) {
+                        val value = ((buffer[0].toInt() shl 8) or pendingLowByte) and 0xFFFF
+                        val bucket = ((sampleIndex.toLong() * targetSamples) / totalSamples).toInt().coerceIn(0, targetSamples - 1)
+                        maxPerBucket[bucket] = maxOf(maxPerBucket[bucket], kotlin.math.abs(value.toShort().toFloat()))
+                        sampleIndex++
+                        offset = 1
+                        pendingLowByte = -1
                     }
-                }
-                
-                result[i] = maxLocalAmp
-                if (maxLocalAmp > maxGlobalAmp) {
-                    maxGlobalAmp = maxLocalAmp
-                }
-            }
-            
-            // Normalize all values between 0.0 and 1.0 based on the highest peak
-            if (maxGlobalAmp > 0) {
-                for (i in 0 until targetSamples) {
-                    result[i] = result[i] / maxGlobalAmp
+                    while (offset + 1 < count) {
+                        val low = buffer[offset].toInt() and 0xFF
+                        val high = buffer[offset + 1].toInt()
+                        val value = ((high shl 8) or low).toShort().toFloat()
+                        val bucket = ((sampleIndex.toLong() * targetSamples) / totalSamples).toInt().coerceIn(0, targetSamples - 1)
+                        maxPerBucket[bucket] = maxOf(maxPerBucket[bucket], kotlin.math.abs(value))
+                        sampleIndex++
+                        offset += 2
+                    }
+                    if (offset < count) pendingLowByte = buffer[offset].toInt() and 0xFF
                 }
             }
-            
+
+            var maxGlobalAmp = 0f
+            for (i in 0 until targetSamples) {
+                result[i] = maxPerBucket[i]
+                if (result[i] > maxGlobalAmp) maxGlobalAmp = result[i]
+            }
+            if (maxGlobalAmp > 0f) {
+                for (i in result.indices) result[i] /= maxGlobalAmp
+            }
+
             return@withContext result
             
         } catch (e: Exception) {

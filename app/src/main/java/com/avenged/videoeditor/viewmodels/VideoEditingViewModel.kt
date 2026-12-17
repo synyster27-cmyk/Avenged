@@ -1087,7 +1087,41 @@ class VideoEditingViewModel : ViewModel() {
                     if (it.clipId != null && clipIdForSlot != null) it.clipId == clipIdForSlot else it.index == legacyClipIndex
                 }?.isMuted ?: false
                 if (hasAudioArray[i] && !isClipMuted) {
-                    filterParts.add("[$physicalInput:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo[anorm$i]")
+                    if (importedItem != null) {
+                        val videoStart = importedItem.trimStartMs
+                        val videoEnd = importedItem.trimEndMs
+                        val storedAudioRangeIsValid = importedItem.audioTrimEndMs > importedItem.audioTrimStartMs
+                        val audioStart = (if (storedAudioRangeIsValid) importedItem.audioTrimStartMs else videoStart).coerceIn(0L, importedItem.durationMs)
+                        val audioEnd = (if (storedAudioRangeIsValid) importedItem.audioTrimEndMs else videoEnd).coerceIn(audioStart, importedItem.durationMs)
+                        val overlapStart = maxOf(videoStart, audioStart)
+                        val overlapEnd = minOf(videoEnd, audioEnd)
+                        val videoDuration = durationsArray[i].coerceAtLeast(0.001)
+                        if (overlapEnd > overlapStart) {
+                            val sourceOffset = (overlapStart - videoStart) / 1000.0
+                            val audioDuration = (overlapEnd - overlapStart) / 1000.0
+                            val fadeIn = minOf(importedItem.audioFadeInMs, (overlapEnd - overlapStart)) / 1000.0
+                            val fadeOut = minOf(importedItem.audioFadeOutMs, (overlapEnd - overlapStart)) / 1000.0
+                            val audioFilters = mutableListOf(
+                                "atrim=start=${String.format(java.util.Locale.US, "%.6f", sourceOffset)}:duration=${String.format(java.util.Locale.US, "%.6f", audioDuration)}",
+                                "asetpts=PTS-STARTPTS",
+                                "aformat=sample_rates=44100:channel_layouts=stereo"
+                            )
+                            val audioDelayMs = ((overlapStart - videoStart) / importedItem.speed.coerceAtLeast(0.01f)).toLong().coerceAtLeast(0L)
+                            if (audioDelayMs > 0L) audioFilters.add("adelay=${audioDelayMs}|${audioDelayMs}")
+                            if (fadeIn > 0.0) audioFilters.add("afade=t=in:st=0:d=${String.format(java.util.Locale.US, "%.6f", fadeIn)}")
+                            if (fadeOut > 0.0) {
+                                val fadeStart = (audioDelayMs / 1000.0 + audioDuration - fadeOut).coerceAtLeast(0.0)
+                                audioFilters.add("afade=t=out:st=${String.format(java.util.Locale.US, "%.6f", fadeStart)}:d=${String.format(java.util.Locale.US, "%.6f", fadeOut)}")
+                            }
+                            audioFilters.add("apad")
+                            audioFilters.add("atrim=duration=${String.format(java.util.Locale.US, "%.6f", videoDuration)}")
+                            filterParts.add("[$physicalInput:a]${audioFilters.joinToString(",")}[anorm$i]")
+                        } else {
+                            filterParts.add("anullsrc=r=44100:cl=stereo,atrim=duration=$videoDuration,asetpts=PTS-STARTPTS[anorm$i]")
+                        }
+                    } else {
+                        filterParts.add("[$physicalInput:a]asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo[anorm$i]")
+                    }
                 } else {
                     val d = durationsArray[i]
                     filterParts.add("anullsrc=r=44100:cl=stereo,atrim=duration=$d,asetpts=PTS-STARTPTS[anorm$i]")

@@ -30,7 +30,7 @@ class CustomVideoSeeker @JvmOverloads constructor(
 
     /** The main accent line */
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#FF2A6D") // Primary theme color
+        color = Color.parseColor("#FFD54A") // Timeline playhead yellow
         strokeWidth = 2f // Will be multiplied by density in init/draw
         style = Paint.Style.FILL_AND_STROKE
         strokeCap = Paint.Cap.ROUND
@@ -38,7 +38,7 @@ class CustomVideoSeeker @JvmOverloads constructor(
 
     /** The "Shield" handle at the top */
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#FF2A6D") // Primary theme color
+        color = Color.parseColor("#FFD54A") // Timeline playhead yellow
         style = Paint.Style.FILL
     }
 
@@ -60,6 +60,8 @@ class CustomVideoSeeker @JvmOverloads constructor(
     private var seekPosition = 0f   // 0..1
     private var videoDuration = 0L  // ms
     var onSeekListener: ((Float) -> Unit)? = null
+    /** Receives horizontal finger movement while the top playhead handle is dragged. */
+    var onPlayheadDrag: ((Float) -> Unit)? = null
 
     // ── Handle geometry ───────────────────────────────────────────────────────
     private val handleRect = RectF()
@@ -98,11 +100,52 @@ class CustomVideoSeeker @JvmOverloads constructor(
     }
 
     private var isDragging = false
+    private var downX = 0f
     val isUserSeeking: Boolean get() = isDragging
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        return false // Let touch events pass through to the timeline below!
+        val density = resources.displayMetrics.density
+        val handleHitRadius = 28f * density
+        val handleBottom = 34f * density
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // Only the playhead head is interactive. The rest of this overlay
+                // remains transparent to timeline clip/track gestures.
+                if (event.y > handleBottom || kotlin.math.abs(event.x - width / 2f) > handleHitRadius) {
+                    return false
+                }
+                isDragging = true
+                downX = event.x
+                parent?.requestDisallowInterceptTouchEvent(true)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!isDragging) return false
+                val deltaX = event.x - downX
+                downX = event.x
+                onPlayheadDrag?.invoke(deltaX)
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!isDragging) return false
+                isDragging = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                isDragging = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
+        }
+        return isDragging
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 
     fun setVideoDuration(duration: Long) {

@@ -1,0 +1,24 @@
+Avenged — CapCut-style trim integration, Step 7
+
+Baseline: Avenged-CapCut-Style-Trim-Integration-v7.zip
+
+Implemented:
+- Added a dedicated source-frame preview image to the Precision Trim bottom sheet.
+- Scrubbing an IN/OUT handle now extracts the requested timestamp directly from the original clip URI with MediaMetadataRetriever, rather than relying exclusively on the committed ExoPlayer playlist.
+- This lets users inspect newly revealed source footage outside the currently applied trim before pressing Apply.
+- The preview reports whether the selected source timestamp is inside or outside the committed trim.
+- When the selected timestamp is inside the committed trim, the regular ExoPlayer preview is also sought to the corresponding timeline position.
+- When it is outside the committed trim, playback is paused and the exact decoded source frame is shown in the trim panel; it is not incorrectly clamped to a different committed frame.
+- Frame extraction is debounced, scaled to a bounded preview width, and stale results are discarded. Preview bitmaps and pending requests are cleaned up when the trim panel closes.
+
+Preserved:
+- Existing staged IN/OUT values, frame snapping, filmstrip, timeline geometry updates, Apply/Cancel, Split, Delete, Crop, and Speed workflows.
+- No project package or Gradle configuration changes.
+
+Validation:
+- ZIP integrity and project-root layout checked.
+- Source diff whitespace check performed.
+- Android Gradle compilation and device testing were not completed; do not treat this ZIP as a verified APK build.
+
+Limitation:
+- For source timestamps outside the committed playlist, this step provides an exact decoded still-frame preview. Continuous video playback of that uncommitted range would require a separate temporary source playback player/media item; that is not claimed as implemented here.

@@ -439,12 +439,36 @@ class VideoEditingActivity : AppCompatActivity() {
 
     // Video layer selection state
     private var selectedVideoIndex: Int? = null
+    // Tracks the right-hand piece created by the first cut in a remove-middle workflow.
+    private var pendingRemovalRangeClipId: String? = null
     private var videoEditingToolbar: View? = null
     // Trim edits are staged until the user explicitly applies them.
     private var isInlineTrimEditing = false
     private var trimDraftClipId: String? = null
     private var trimDraftOriginal: Pair<Long, Long>? = null
     private var trimDraftValues: Pair<Long, Long>? = null
+    // Source frame rate is read from the media when available; 30 fps is the safe fallback.
+    private var inlineTrimSourceFps: Double = 30.0
+    // When auditioning a staged trim, pause playback at its draft OUT point.
+    private var trimPreviewEndGlobalMs: Long? = null
+    private var trimPreviewNotBeforeElapsedMs: Long = 0L
+    private var precisionTrimSeekRunnable: Runnable? = null
+    private var precisionTrimDialog: BottomSheetDialog? = null
+    // Dedicated source-frame preview for trim points that are not present in the committed ExoPlayer playlist.
+    private var precisionTrimSourcePreview: ImageView? = null
+    private var precisionTrimSourcePreviewStatus: TextView? = null
+    private var precisionTrimFrameRequestId: Int = 0
+    // A separate player auditions the original source independently of the edited playlist.
+    private var precisionTrimSourcePlayer: ExoPlayer? = null
+    private var precisionTrimRestoreGlobalMs: Long? = null
+    private var precisionTrimSourceStatus: TextView? = null
+    private var precisionTrimSourcePlayButton: Button? = null
+    // Range audition is bounded by the current staged IN/OUT values; it never edits the project.
+    private var precisionTrimRangePlaybackActive: Boolean = false
+    private var precisionTrimLoopEnabled: Boolean = false
+    private var precisionTrimRangeMonitor: Runnable? = null
+    private var precisionTrimWaveformView: com.avenged.videoeditor.customviews.TrimAudioWaveformView? = null
+    private var precisionTrimWaveformMonitor: Runnable? = null
     private var audioEditingToolbar: View? = null
     private var backgroundEditingToolbar: View? = null
     private var speedEditingToolbar: View? = null
@@ -1435,6 +1459,7 @@ class VideoEditingActivity : AppCompatActivity() {
                             trimDraftClipId = item.clipId
                             trimDraftOriginal = item.trimStartMs to item.trimEndMs
                             trimDraftValues = trimDraftOriginal
+                            loadInlineTrimSourceFrameRate(item.clipId, item.uri)
                         }
                         updateInlineTrimControls()
                         viewModel.project.value?.let { renderTracks(it) }
@@ -1456,6 +1481,24 @@ class VideoEditingActivity : AppCompatActivity() {
                         Toast.makeText(this@VideoEditingActivity, "Select a clip on the timeline first", Toast.LENGTH_SHORT).show()
                     }
                 }
+                toolbar.findViewById<View>(R.id.btnOpenPrecisionTrim)?.setOnClickListener {
+                    openPrecisionTrimInterface()
+                }
+                toolbar.findViewById<View>(R.id.btnTrimInPrevFrame)?.setOnClickListener {
+                    stepInlineTrimBoundary(isInPoint = true, direction = -1)
+                }
+                toolbar.findViewById<View>(R.id.btnTrimInNextFrame)?.setOnClickListener {
+                    stepInlineTrimBoundary(isInPoint = true, direction = 1)
+                }
+                toolbar.findViewById<View>(R.id.btnTrimOutPrevFrame)?.setOnClickListener {
+                    stepInlineTrimBoundary(isInPoint = false, direction = -1)
+                }
+                toolbar.findViewById<View>(R.id.btnTrimOutNextFrame)?.setOnClickListener {
+                    stepInlineTrimBoundary(isInPoint = false, direction = 1)
+                }
+                toolbar.findViewById<View>(R.id.btnVideoTrimPreview)?.setOnClickListener {
+                    previewInlineTrimDraft()
+                }
                 toolbar.findViewById<View>(R.id.btnVideoTrimApply)?.setOnClickListener {
                     val clipId = trimDraftClipId
                     val values = trimDraftValues
@@ -1473,7 +1516,7 @@ class VideoEditingActivity : AppCompatActivity() {
                 toolbar.findViewById<ImageButton>(R.id.btnVideoDelete)?.setBounceClickListener {
                     MaterialAlertDialogBuilder(this@VideoEditingActivity)
                         .setTitle("Delete Clip")
-                        .setMessage("Are you sure you want to delete this clip from the project?")
+                        .setMessage("Delete the selected section? Later clips will move left to close the gap.")
                         .setPositiveButton("Delete") { _, _ ->
                             deleteSelectedVideo()
                         }
@@ -2952,6 +2995,7 @@ class VideoEditingActivity : AppCompatActivity() {
         }
         findViewById<LinearLayout>(R.id.editingControlsWrapper)?.visibility = View.GONE
         findViewById<View>(R.id.timelineContainer)?.visibility = View.GONE
+        findViewById<View>(R.id.timelineDivider)?.visibility = View.GONE
         if (::player.isInitialized && player.isPlaying) {
             player.pause()
         }
@@ -2962,6 +3006,7 @@ class VideoEditingActivity : AppCompatActivity() {
         textEditingToolbar?.visibility = View.GONE
         findViewById<LinearLayout>(R.id.editingControlsWrapper)?.visibility = View.VISIBLE
         findViewById<View>(R.id.timelineContainer)?.visibility = View.VISIBLE
+        findViewById<View>(R.id.timelineDivider)?.visibility = View.VISIBLE
         setActiveToolButton(0)
     }
 
@@ -3188,6 +3233,7 @@ class VideoEditingActivity : AppCompatActivity() {
         updateSubtitlesUi()
         findViewById<LinearLayout>(R.id.editingControlsWrapper)?.visibility = View.GONE
         findViewById<View>(R.id.timelineContainer)?.visibility = View.GONE
+        findViewById<View>(R.id.timelineDivider)?.visibility = View.GONE
         if (::player.isInitialized && player.isPlaying) {
             player.pause()
         }
@@ -3201,6 +3247,7 @@ class VideoEditingActivity : AppCompatActivity() {
         subtitlesEditingToolbar?.visibility = View.GONE
         findViewById<LinearLayout>(R.id.editingControlsWrapper)?.visibility = View.VISIBLE
         findViewById<View>(R.id.timelineContainer)?.visibility = View.VISIBLE
+        findViewById<View>(R.id.timelineDivider)?.visibility = View.VISIBLE
         setActiveToolButton(0)
     }
 
@@ -3560,11 +3607,824 @@ class VideoEditingActivity : AppCompatActivity() {
     }
 
     private fun clearInlineTrimDraft() {
+        if (trimPreviewEndGlobalMs != null && ::player.isInitialized) {
+            player.pause()
+            if (::btnPlayPause.isInitialized) btnPlayPause.setImageResource(R.drawable.ic_play_24)
+        }
+        trimPreviewEndGlobalMs = null
+        trimPreviewNotBeforeElapsedMs = 0L
         isInlineTrimEditing = false
         trimDraftClipId = null
         trimDraftOriginal = null
         trimDraftValues = null
+        inlineTrimSourceFps = 30.0
         updateInlineTrimControls()
+    }
+
+    /** Play only the currently staged trim range so the user can audition the cut before applying or deleting it. */
+    private fun previewInlineTrimDraft() {
+        val clipId = trimDraftClipId ?: return
+        val draft = trimDraftValues ?: return
+        val items = getSequenceItems()
+        val index = items.indexOfFirst { it.clipId == clipId }
+        val item = items.getOrNull(index) ?: return
+        val speed = item.speed.coerceAtLeast(0.01f)
+        val committedStart = item.trimStartMs
+        val committedEnd = item.trimEndMs
+        // The preview playlist contains the committed clip. Intersect the draft with
+        // that range so seeking never requests source frames outside the loaded item.
+        val previewSourceStart = maxOf(draft.first, committedStart)
+        val previewSourceEnd = minOf(draft.second, committedEnd)
+        if (previewSourceEnd <= previewSourceStart) {
+            Toast.makeText(this, "The adjusted range is outside the currently loaded clip. Apply the trim first to preview it.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val clipStartGlobal = items.take(index).sumOf { it.trimmedDurationMs }
+        val startOffset = ((previewSourceStart - committedStart) / speed).toLong()
+        val endOffset = ((previewSourceEnd - committedStart) / speed).toLong()
+        val startGlobal = clipStartGlobal + startOffset.coerceAtLeast(0L)
+        val endGlobal = (clipStartGlobal + endOffset).coerceAtMost(clipStartGlobal + item.trimmedDurationMs)
+        if (endGlobal <= startGlobal) {
+            Toast.makeText(this, "The preview range is too short.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (::player.isInitialized) {
+            player.pause()
+            btnPlayPause.setImageResource(R.drawable.ic_play_24)
+        }
+        trimPreviewEndGlobalMs = endGlobal
+        // Ignore the stale pre-seek position while ExoPlayer processes the seek.
+        trimPreviewNotBeforeElapsedMs = android.os.SystemClock.elapsedRealtime() + 200L
+        seekToGlobalPosition(startGlobal, force = true)
+        if (::player.isInitialized) {
+            player.play()
+            btnPlayPause.setImageResource(R.drawable.ic_pause_24)
+        }
+        Toast.makeText(this, "Previewing the adjusted section. Playback will stop at its end.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun loadInlineTrimSourceFrameRate(clipId: String, uri: android.net.Uri) {
+        lifecycleScope.launch {
+            val detectedFps = withContext(Dispatchers.IO) {
+                var fps: Double? = null
+                val extractor = android.media.MediaExtractor()
+                try {
+                    extractor.setDataSource(this@VideoEditingActivity, uri, null)
+                    for (trackIndex in 0 until extractor.trackCount) {
+                        val format = extractor.getTrackFormat(trackIndex)
+                        val mime = format.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
+                        if (mime.startsWith("video/")) {
+                            if (format.containsKey(android.media.MediaFormat.KEY_FRAME_RATE)) {
+                                fps = format.getInteger(android.media.MediaFormat.KEY_FRAME_RATE).toDouble()
+                            }
+                            break
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Some containers do not expose KEY_FRAME_RATE through MediaExtractor.
+                } finally {
+                    try { extractor.release() } catch (_: Exception) {}
+                }
+                if (fps == null) {
+                    val retriever = android.media.MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(this@VideoEditingActivity, uri)
+                        fps = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)
+                            ?.toDoubleOrNull()
+                    } catch (_: Exception) {
+                        // Keep the 30 fps fallback for media without frame-rate metadata.
+                    } finally {
+                        try { retriever.release() } catch (_: Exception) {}
+                    }
+                }
+                fps?.takeIf { it.isFinite() && it in 1.0..240.0 }
+            }
+            if (trimDraftClipId == clipId && isInlineTrimEditing && detectedFps != null) {
+                inlineTrimSourceFps = detectedFps
+                val index = getSequenceItems().indexOfFirst { it.clipId == clipId }
+                val item = getSequenceItems().getOrNull(index)
+                val trimView = activeSegmentViews.getOrNull(index)
+                    ?.findViewById<com.avenged.videoeditor.customviews.TrackTrimView>(R.id.segmentTrimTrack)
+                if (item != null && trimView != null) {
+                    trimView.trimSnapIntervalMs = kotlin.math.round((1000.0 / inlineTrimSourceFps) / item.speed.coerceAtLeast(0.01f)).toLong().coerceAtLeast(1L)
+                }
+                updateInlineTrimControls()
+            }
+        }
+    }
+
+    /** Nudge exactly one source frame at either trim boundary without committing the edit. */
+    private fun stepInlineTrimBoundary(isInPoint: Boolean, direction: Int) {
+        val clipId = trimDraftClipId ?: return
+        val values = trimDraftValues ?: return
+        val items = getSequenceItems()
+        val index = items.indexOfFirst { it.clipId == clipId }
+        val item = items.getOrNull(index) ?: return
+        val frameMs = kotlin.math.round(1000.0 / inlineTrimSourceFps.coerceIn(1.0, 240.0)).toLong().coerceAtLeast(1L)
+        val minRangeMs = maxOf(100L, frameMs)
+        val next = if (isInPoint) {
+            val upper = (values.second - minRangeMs).coerceAtLeast(0L)
+            values.first.plus(frameMs * direction).coerceIn(0L, upper) to values.second
+        } else {
+            val lower = values.first + minRangeMs
+            values.first to values.second.plus(frameMs * direction).coerceIn(lower, item.durationMs.coerceAtLeast(lower))
+        }
+        if (next == values) return
+
+        trimDraftValues = next
+        updateInlineTrimControls()
+
+        // Update the visible timeline draft in place. The playback playlist remains
+        // committed until Apply, matching CapCut's staged trim interaction.
+        val speed = item.speed.coerceAtLeast(0.01f)
+        val displayStartMs = (next.first / speed).toLong()
+        val displayEndMs = (next.second / speed).toLong()
+        val segment = activeSegmentViews.getOrNull(index)
+        val trimView = segment?.findViewById<com.avenged.videoeditor.customviews.TrackTrimView>(R.id.segmentTrimTrack)
+        if (trimView != null) {
+            trimView.trimSnapIntervalMs = kotlin.math.round(frameMs / speed).toLong().coerceAtLeast(1L)
+            val maxSourceDuration = if (item.isImage || isImageUri(item.uri)) {
+                maxOf(item.durationMs, item.trimEndMs, next.second, 600000L)
+            } else item.durationMs
+            trimView.setRange((maxSourceDuration / speed).toLong(), displayStartMs, displayEndMs)
+            trimView.invalidate()
+            (trimView.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                lp.leftMargin = -(displayStartMs * pixelsPerMs).toInt()
+                trimView.layoutParams = lp
+            }
+        }
+
+        val clipStartGlobal = items.take(index).sumOf { it.trimmedDurationMs }
+        val newClipDuration = ((next.second - next.first) / speed).toLong().coerceAtLeast(100L)
+        val newWidth = (newClipDuration * pixelsPerMs).toInt()
+        segment?.let { view ->
+            (view.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                lp.width = newWidth
+                view.layoutParams = lp
+            }
+        }
+        var runningLeft = (clipStartGlobal * pixelsPerMs).toInt() + newWidth
+        for (i in (index + 1) until activeSegmentViews.size) {
+            val following = activeSegmentViews.getOrNull(i) ?: continue
+            val followingDuration = items.getOrNull(i)?.trimmedDurationMs ?: 0L
+            (following.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                lp.leftMargin = runningLeft
+                following.layoutParams = lp
+            }
+            runningLeft += (followingDuration * pixelsPerMs).toInt()
+        }
+        val newTotalDuration = items.sumOf { it.trimmedDurationMs } - item.trimmedDurationMs + newClipDuration
+        val newTimelineWidth = (newTotalDuration * pixelsPerMs).toInt()
+        timeRulerView.layoutParams = timeRulerView.layoutParams.apply { width = newTimelineWidth }
+        timeRulerView.setVideoDuration(newTotalDuration)
+        timeRulerView.requestLayout()
+        sequenceTrackContainer.layoutParams = sequenceTrackContainer.layoutParams.apply { width = newTimelineWidth }
+        sequenceTrackContainer.requestLayout()
+
+        // Keep the preview parked on the boundary being adjusted, but clamp to the
+        // committed playlist because source frames outside it are not loaded yet.
+        val sourcePoint = if (isInPoint) next.first else (next.second - frameMs).coerceAtLeast(next.first)
+        val sourceOffset = ((sourcePoint - item.trimStartMs) / speed).toLong()
+        val previewOffset = sourceOffset.coerceIn(0L, (item.trimmedDurationMs - 1L).coerceAtLeast(0L))
+        seekToGlobalPosition(clipStartGlobal + previewOffset, force = true)
+    }
+
+    /** Opens a focused CapCut-style trim surface while leaving the player visible above it. */
+    private fun openPrecisionTrimInterface() {
+        val clipId = trimDraftClipId ?: return
+        val draft = trimDraftValues ?: return
+        val items = getSequenceItems()
+        val index = items.indexOfFirst { it.clipId == clipId }
+        val item = items.getOrNull(index) ?: return
+        if (::player.isInitialized && player.isPlaying) player.pause()
+
+        precisionTrimDialog?.dismiss()
+        val dialog = BottomSheetDialog(this)
+        precisionTrimDialog = dialog
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+            setBackgroundColor(Color.rgb(25, 27, 34))
+        }
+        val title = TextView(this).apply {
+            text = "Precision Trim"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val subtitle = TextView(this).apply {
+            text = "Drag IN/OUT to inspect the original source, including footage outside the applied trim."
+            setTextColor(Color.LTGRAY)
+            textSize = 12f
+            setPadding(0, dp(5), 0, dp(12))
+        }
+        val valuesLabel = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val sourceFramePreview = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.rgb(10, 11, 14))
+            contentDescription = "Original source frame at the selected trim position"
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(156)).apply {
+                topMargin = dp(8)
+            }
+        }
+        precisionTrimSourcePreview = sourceFramePreview
+        val sourceFrameStatus = TextView(this).apply {
+            text = "Source frame preview · loading"
+            setTextColor(Color.LTGRAY)
+            textSize = 11f
+            setPadding(0, dp(5), 0, dp(5))
+        }
+        precisionTrimSourcePreviewStatus = sourceFrameStatus
+        precisionTrimSourceStatus = sourceFrameStatus
+        val sourcePlaybackControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        val sourcePlayButton = Button(this).apply {
+            text = "Play IN → OUT"
+            isAllCaps = false
+            minHeight = dp(42)
+            setOnClickListener {
+                val selected = trimDraftValues ?: (item.trimStartMs to item.trimEndMs)
+                playPrecisionTrimRange(item.uri, selected.first, selected.second)
+            }
+        }
+        precisionTrimSourcePlayButton = sourcePlayButton
+        val sourcePauseButton = Button(this).apply {
+            text = "Pause"
+            isAllCaps = false
+            minHeight = dp(42)
+            setOnClickListener {
+                precisionTrimRangePlaybackActive = false
+                precisionTrimRangeMonitor?.let { playerView.removeCallbacks(it) }
+                precisionTrimRangeMonitor = null
+                precisionTrimSourcePlayer?.pause()
+                sourcePlayButton.text = "Replay IN → OUT"
+                sourceFrameStatus.text = "Trim range preview paused"
+            }
+        }
+        val loopButton = Button(this).apply {
+            text = "Loop: Off"
+            isAllCaps = false
+            minHeight = dp(42)
+            setOnClickListener {
+                precisionTrimLoopEnabled = !precisionTrimLoopEnabled
+                text = if (precisionTrimLoopEnabled) "Loop: On" else "Loop: Off"
+                sourceFrameStatus.text = if (precisionTrimLoopEnabled) {
+                    "Trim range will repeat from IN after reaching OUT"
+                } else {
+                    "Trim range will stop at OUT"
+                }
+            }
+        }
+        sourcePlaybackControls.addView(sourcePlayButton)
+        sourcePlaybackControls.addView(sourcePauseButton)
+        sourcePlaybackControls.addView(loopButton)
+        val filmstrip = com.avenged.videoeditor.customviews.PrecisionTrimView(this).apply {
+            sourceDurationMs = item.durationMs.coerceAtLeast(1L)
+            frameIntervalMs = kotlin.math.round(1000.0 / inlineTrimSourceFps.coerceIn(1.0, 240.0)).toLong().coerceAtLeast(1L)
+            setRange(draft.first, draft.second)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(112)).apply {
+                topMargin = dp(10)
+                bottomMargin = dp(10)
+            }
+        }
+        val waveformTitle = TextView(this).apply {
+            text = "SOURCE AUDIO WAVEFORM  ·  drag to scrub"
+            setTextColor(Color.LTGRAY)
+            textSize = 11f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, dp(4), 0, dp(2))
+        }
+        val waveformStatus = TextView(this).apply {
+            text = "Preparing source audio…"
+            setTextColor(Color.LTGRAY)
+            textSize = 10f
+        }
+        val waveform = com.avenged.videoeditor.customviews.TrimAudioWaveformView(this).apply {
+            sourceDurationMs = item.durationMs.coerceAtLeast(1L)
+            setRange(draft.first, draft.second)
+            playheadMs = draft.first
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(76)).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(4)
+            }
+        }
+        precisionTrimWaveformView = waveform
+        val audioEditable = item.clipId != viewModel.project.value?.mainClipId
+        val storedAudioRangeIsValid = item.audioTrimEndMs > item.audioTrimStartMs
+        var audioInDraft = if (audioEditable) (if (storedAudioRangeIsValid) item.audioTrimStartMs else item.trimStartMs).coerceIn(0L, (item.durationMs - 1L).coerceAtLeast(0L)) else draft.first
+        var audioOutDraft = if (audioEditable) (if (storedAudioRangeIsValid) item.audioTrimEndMs else item.trimEndMs).coerceIn(audioInDraft + 1L, item.durationMs) else draft.second
+        var audioFadeInDraft = if (audioEditable) item.audioFadeInMs else 0L
+        var audioFadeOutDraft = if (audioEditable) item.audioFadeOutMs else 0L
+        waveform.setAudioRange(audioInDraft, audioOutDraft)
+
+        fun refreshLabel(start: Long, end: Long) {
+            valuesLabel.text = "IN  ${formatTrimMarkerTime(start)}       OUT  ${formatTrimMarkerTime(end)}"
+        }
+        refreshLabel(draft.first, draft.second)
+        val audioValuesLabel = TextView(this).apply {
+            setTextColor(Color.rgb(125, 190, 255)); textSize = 11f
+            text = if (audioEditable) "AUDIO IN  ${formatTrimMarkerTime(audioInDraft)}   ·   AUDIO OUT  ${formatTrimMarkerTime(audioOutDraft)}" else "Independent audio editing is available for imported timeline clips."
+        }
+        val fadeLabel = TextView(this).apply {
+            setTextColor(Color.LTGRAY); textSize = 11f
+            text = "Audio fades · In ${audioFadeInDraft} ms · Out ${audioFadeOutDraft} ms"
+        }
+        val fadeInSlider = android.widget.SeekBar(this).apply {
+            max = 5000; progress = audioFadeInDraft.coerceIn(0L, 5000L).toInt()
+            isEnabled = audioEditable
+        }
+        val fadeOutSlider = android.widget.SeekBar(this).apply {
+            max = 5000; progress = audioFadeOutDraft.coerceIn(0L, 5000L).toInt()
+            isEnabled = audioEditable
+        }
+        fun refreshFadeLabel() {
+            val audioDuration = (audioOutDraft - audioInDraft).coerceAtLeast(1L)
+            audioFadeInDraft = audioFadeInDraft.coerceAtMost(audioDuration)
+            audioFadeOutDraft = audioFadeOutDraft.coerceAtMost(audioDuration)
+            fadeLabel.text = "Audio fades · In ${audioFadeInDraft} ms · Out ${audioFadeOutDraft} ms"
+        }
+        fadeInSlider.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                audioFadeInDraft = progress.toLong(); refreshFadeLabel()
+            }
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+        })
+        fadeOutSlider.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                audioFadeOutDraft = progress.toLong(); refreshFadeLabel()
+            }
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+        })
+        val helper = TextView(this).apply {
+            text = "Frame rate: ${String.format(Locale.US, "%.2f", inlineTrimSourceFps).trimEnd('0').trimEnd('.')} fps  ·  one-frame snapping"
+            setTextColor(Color.LTGRAY)
+            textSize = 11f
+        }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(0, dp(14), 0, 0)
+        }
+        fun actionButton(label: String, primary: Boolean = false, onClick: () -> Unit): Button =
+            Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 12f
+                minHeight = dp(42)
+                if (primary) setTextColor(Color.WHITE)
+                setOnClickListener { onClick() }
+            }
+        val cancel = actionButton("Cancel") {
+            precisionTrimSeekRunnable?.let { playerView.removeCallbacks(it) }
+            clearInlineTrimDraft()
+            viewModel.project.value?.let { renderTracks(it) }
+            dialog.dismiss()
+        }
+        val preview = actionButton("Preview") { previewInlineTrimDraft() }
+        val apply = actionButton("Apply", true) {
+            val values = trimDraftValues
+            if (values != null) viewModel.updateClipTrimById(clipId, values.first, values.second)
+            if (audioEditable) viewModel.updateClipAudioEditById(clipId, audioInDraft, audioOutDraft, audioFadeInDraft, audioFadeOutDraft)
+            precisionTrimSeekRunnable?.let { playerView.removeCallbacks(it) }
+            clearInlineTrimDraft()
+            viewModel.project.value?.let { renderTracks(it) }
+            dialog.dismiss()
+        }
+        buttons.addView(cancel)
+        buttons.addView(preview)
+        buttons.addView(apply)
+        panel.addView(title)
+        panel.addView(subtitle)
+        panel.addView(valuesLabel)
+        panel.addView(sourceFramePreview)
+        panel.addView(sourceFrameStatus)
+        panel.addView(sourcePlaybackControls)
+        panel.addView(filmstrip)
+        panel.addView(waveformTitle)
+        panel.addView(waveform)
+        panel.addView(audioValuesLabel)
+        panel.addView(TextView(this).apply { text = "AUDIO FADE IN"; setTextColor(Color.LTGRAY); textSize = 10f })
+        panel.addView(fadeInSlider)
+        panel.addView(TextView(this).apply { text = "AUDIO FADE OUT"; setTextColor(Color.LTGRAY); textSize = 10f })
+        panel.addView(fadeOutSlider)
+        panel.addView(fadeLabel)
+        panel.addView(waveformStatus)
+        panel.addView(helper)
+        panel.addView(buttons)
+
+        filmstrip.onRangeChanged = { start, end, finished ->
+            val current = trimDraftValues ?: (item.trimStartMs to item.trimEndMs)
+            val safeStart = start.coerceIn(0L, (end - filmstrip.frameIntervalMs).coerceAtLeast(0L))
+            val safeEnd = end.coerceAtLeast(safeStart + filmstrip.frameIntervalMs)
+            if (safeStart != current.first || safeEnd != current.second) {
+                trimDraftValues = safeStart to safeEnd
+                refreshLabel(safeStart, safeEnd)
+                updateInlineTrimControls()
+                updatePrecisionTrimTimelineDraft(clipId, safeStart, safeEnd)
+                waveform.setRange(safeStart, safeEnd)
+                schedulePrecisionTrimPreviewSeek(clipId, if (finished) safeEnd - 1L else if (safeStart != current.first) safeStart else safeEnd - 1L)
+            }
+        }
+        waveform.onAudioRangeChanged = { rawStart, rawEnd, finished ->
+            if (audioEditable) {
+                val fps = inlineTrimSourceFps.coerceIn(1.0, 240.0)
+                fun snapFrame(ms: Long): Long = (kotlin.math.round(ms * fps / 1000.0) * 1000.0 / fps).toLong().coerceIn(0L, item.durationMs)
+                audioInDraft = snapFrame(rawStart).coerceAtMost((item.durationMs - 1L).coerceAtLeast(0L))
+                audioOutDraft = snapFrame(rawEnd).coerceAtMost(item.durationMs)
+                if (audioOutDraft <= audioInDraft) audioOutDraft = (audioInDraft + (1000.0 / fps).toLong().coerceAtLeast(1L)).coerceAtMost(item.durationMs)
+                waveform.setAudioRange(audioInDraft, audioOutDraft)
+                audioValuesLabel.text = "AUDIO IN  ${formatTrimMarkerTime(audioInDraft)}   ·   AUDIO OUT  ${formatTrimMarkerTime(audioOutDraft)}"
+                refreshFadeLabel()
+            }
+        }
+        waveform.onScrub = { sourceMs, finished ->
+            waveform.playheadMs = sourceMs
+            val sourcePlayer = precisionTrimSourcePlayer
+            if (sourcePlayer == null) {
+                startPrecisionTrimSourcePlayback(item.uri, sourceMs, autoPlay = !finished)
+            } else {
+                sourcePlayer.seekTo(sourceMs)
+                if (finished) {
+                    sourcePlayer.pause()
+                    sourceFrameStatus.text = "Audio scrub · ${formatTrimMarkerTime(sourceMs)}"
+                } else {
+                    sourcePlayer.playWhenReady = true
+                    sourcePlayer.play()
+                    sourceFrameStatus.text = "Scrubbing source audio · ${formatTrimMarkerTime(sourceMs)}"
+                }
+            }
+        }
+        dialog.setContentView(panel)
+        dialog.setOnDismissListener {
+            precisionTrimRangePlaybackActive = false
+            precisionTrimRangeMonitor?.let { playerView.removeCallbacks(it) }
+            precisionTrimRangeMonitor = null
+            precisionTrimWaveformMonitor?.let { playerView.removeCallbacks(it) }
+            precisionTrimWaveformMonitor = null
+            precisionTrimWaveformView = null
+            precisionTrimLoopEnabled = false
+            precisionTrimSourcePlayer?.volume = 1f
+            stopPrecisionTrimSourcePlayback(restoreEditorPlayer = true)
+            precisionTrimSourceStatus = null
+            precisionTrimSourcePlayButton = null
+            precisionTrimSeekRunnable?.let { playerView.removeCallbacks(it) }
+            precisionTrimSeekRunnable = null
+            precisionTrimFrameRequestId++
+            val oldPreview = (sourceFramePreview.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            sourceFramePreview.setImageDrawable(null)
+            if (oldPreview != null && !oldPreview.isRecycled) oldPreview.recycle()
+            if (precisionTrimSourcePreview === sourceFramePreview) precisionTrimSourcePreview = null
+            if (precisionTrimSourcePreviewStatus === sourceFrameStatus) precisionTrimSourcePreviewStatus = null
+            filmstrip.releaseFrames()
+            if (precisionTrimDialog === dialog) precisionTrimDialog = null
+        }
+        dialog.show()
+        dialog.window?.let { window ->
+            window.setDimAmount(0.08f)
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        schedulePrecisionTrimPreviewSeek(clipId, draft.first)
+        val waveformMonitor = object : Runnable {
+            override fun run() {
+                if (precisionTrimDialog !== dialog || !dialog.isShowing) {
+                    precisionTrimWaveformMonitor = null
+                    return
+                }
+                precisionTrimSourcePlayer?.let { sourcePlayer ->
+                    val position = sourcePlayer.currentPosition.coerceIn(0L, item.durationMs.coerceAtLeast(1L))
+                    waveform.playheadMs = position
+                    val fadeInGain = if (audioFadeInDraft > 0L && position < audioInDraft + audioFadeInDraft) ((position - audioInDraft).toFloat() / audioFadeInDraft).coerceIn(0f, 1f) else 1f
+                    val fadeOutStart = audioOutDraft - audioFadeOutDraft
+                    val fadeOutGain = if (audioFadeOutDraft > 0L && position > fadeOutStart) ((audioOutDraft - position).toFloat() / audioFadeOutDraft).coerceIn(0f, 1f) else 1f
+                    sourcePlayer.volume = if (position in audioInDraft..audioOutDraft) minOf(fadeInGain, fadeOutGain) else 1f
+                }
+                playerView.postDelayed(this, 45L)
+            }
+        }
+        precisionTrimWaveformMonitor = waveformMonitor
+        playerView.postDelayed(waveformMonitor, 45L)
+        lifecycleScope.launch {
+            val amplitudes = try {
+                val sourcePath = getFilePathFromUri(item.uri)
+                if (sourcePath != null) com.avenged.videoeditor.utils.AudioWaveformExtractor.extractWaveform(this@VideoEditingActivity, sourcePath, 520) else null
+            } catch (error: Exception) {
+                Log.w(TAG, "Precision trim audio waveform unavailable: ${error.message}")
+                null
+            }
+            if (precisionTrimDialog === dialog && dialog.isShowing) {
+                waveform.setWaveform(amplitudes)
+                waveformStatus.text = if (amplitudes != null) "Audio waveform ready · scrub to hear the original source" else "No readable audio stream or waveform unavailable"
+            }
+        }
+        lifecycleScope.launch {
+            val frames = withContext(Dispatchers.IO) {
+                val result = mutableListOf<Bitmap>()
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(this@VideoEditingActivity, item.uri)
+                    val duration = item.durationMs.coerceAtLeast(1L)
+                    val count = 24
+                    for (i in 0 until count) {
+                        val timeMs = if (count == 1) 0L else duration * i / (count - 1)
+                        val bitmap = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        if (bitmap != null) {
+                            val scaled = Bitmap.createScaledBitmap(bitmap, dp(88), dp(66), true)
+                            if (scaled !== bitmap) bitmap.recycle()
+                            result.add(scaled)
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Precision trim filmstrip extraction failed: ${e.message}")
+                } finally {
+                    try { retriever.release() } catch (_: Exception) {}
+                }
+                result
+            }
+            if (!isFinishing && dialog.isShowing) filmstrip.setFrames(frames) else frames.forEach { if (!it.isRecycled) it.recycle() }
+        }
+    }
+
+    /** Reflects the staged IN/OUT range in the existing timeline without rebuilding its views. */
+    private fun updatePrecisionTrimTimelineDraft(clipId: String, startMs: Long, endMs: Long) {
+        val items = getSequenceItems()
+        val index = items.indexOfFirst { it.clipId == clipId }
+        val item = items.getOrNull(index) ?: return
+        val speed = item.speed.coerceAtLeast(0.01f)
+        val displayStart = (startMs / speed).toLong()
+        val displayEnd = (endMs / speed).toLong()
+        val newDuration = ((endMs - startMs) / speed).toLong().coerceAtLeast(1L)
+        val segment = activeSegmentViews.getOrNull(index)
+        val trimView = segment?.findViewById<com.avenged.videoeditor.customviews.TrackTrimView>(R.id.segmentTrimTrack)
+        if (trimView != null) {
+            val maxSourceDuration = if (item.isImage || isImageUri(item.uri)) {
+                maxOf(item.durationMs, item.trimEndMs, endMs, 600000L)
+            } else item.durationMs
+            trimView.setRange((maxSourceDuration / speed).toLong(), displayStart, displayEnd)
+            trimView.trimSnapIntervalMs = kotlin.math.round((1000.0 / inlineTrimSourceFps) / speed).toLong().coerceAtLeast(1L)
+            (trimView.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                lp.leftMargin = -(displayStart * pixelsPerMs).toInt()
+                trimView.layoutParams = lp
+            }
+        }
+        val newWidth = (newDuration * pixelsPerMs).toInt().coerceAtLeast(1)
+        segment?.let { view ->
+            (view.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                lp.width = newWidth
+                view.layoutParams = lp
+            }
+        }
+        val clipStart = items.take(index).sumOf { it.trimmedDurationMs }
+        var runningLeft = (clipStart * pixelsPerMs).toInt() + newWidth
+        for (i in (index + 1) until activeSegmentViews.size) {
+            val following = activeSegmentViews.getOrNull(i) ?: continue
+            val duration = items.getOrNull(i)?.trimmedDurationMs ?: 0L
+            (following.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                lp.leftMargin = runningLeft
+                following.layoutParams = lp
+            }
+            runningLeft += (duration * pixelsPerMs).toInt()
+        }
+        val totalDuration = items.sumOf { it.trimmedDurationMs } - item.trimmedDurationMs + newDuration
+        val timelineWidth = (totalDuration * pixelsPerMs).toInt().coerceAtLeast(1)
+        timeRulerView.layoutParams = timeRulerView.layoutParams.apply { width = timelineWidth }
+        timeRulerView.setVideoDuration(totalDuration)
+        timeRulerView.requestLayout()
+        sequenceTrackContainer.layoutParams = sequenceTrackContainer.layoutParams.apply { width = timelineWidth }
+        sequenceTrackContainer.requestLayout()
+    }
+
+    /** Plays only the staged trim range; optionally loops it without committing the edit. */
+    private fun playPrecisionTrimRange(uri: Uri, inMs: Long, outMs: Long) {
+        val frameMs = kotlin.math.round(1000.0 / inlineTrimSourceFps.coerceIn(1.0, 240.0)).toLong().coerceAtLeast(1L)
+        val safeIn = inMs.coerceAtLeast(0L)
+        val safeOut = outMs.coerceAtLeast(safeIn + frameMs)
+        precisionTrimRangePlaybackActive = true
+        startPrecisionTrimSourcePlayback(uri, safeIn)
+        precisionTrimRangeMonitor?.let { playerView.removeCallbacks(it) }
+        val monitor = object : Runnable {
+            override fun run() {
+                val sourcePlayer = precisionTrimSourcePlayer
+                if (!precisionTrimRangePlaybackActive || sourcePlayer == null || precisionTrimDialog?.isShowing != true) {
+                    precisionTrimRangeMonitor = null
+                    return
+                }
+                val currentRange = trimDraftValues
+                val currentIn = currentRange?.first ?: safeIn
+                val currentOut = (currentRange?.second ?: safeOut).coerceAtLeast(currentIn + frameMs)
+                if (sourcePlayer.currentPosition >= currentOut || sourcePlayer.playbackState == Player.STATE_ENDED) {
+                    if (precisionTrimLoopEnabled) {
+                        sourcePlayer.seekTo(currentIn)
+                        sourcePlayer.playWhenReady = true
+                        sourcePlayer.play()
+                        precisionTrimSourcePlayButton?.text = "Looping IN → OUT"
+                        precisionTrimSourceStatus?.text = "Looping trim range · ${formatTrimMarkerTime(currentIn)}"
+                    } else {
+                        sourcePlayer.pause()
+                        sourcePlayer.seekTo(currentOut)
+                        sourcePlayer.playWhenReady = false
+                        precisionTrimRangePlaybackActive = false
+                        precisionTrimSourcePlayButton?.text = "Replay IN → OUT"
+                        precisionTrimSourceStatus?.text = "Reached OUT · ${formatTrimMarkerTime(currentOut)}"
+                    }
+                }
+                if (precisionTrimRangePlaybackActive) {
+                    playerView.postDelayed(this, 16L)
+                } else {
+                    precisionTrimRangeMonitor = null
+                }
+            }
+        }
+        precisionTrimRangeMonitor = monitor
+        playerView.postDelayed(monitor, 16L)
+    }
+
+    /** Starts an isolated player on the original media, bypassing the edited/trimmed playlist. */
+    private fun startPrecisionTrimSourcePlayback(uri: Uri, sourceTimeMs: Long, autoPlay: Boolean = true) {
+        if (!::player.isInitialized || !::playerView.isInitialized) return
+        val existing = precisionTrimSourcePlayer
+        if (existing != null) {
+            existing.seekTo(sourceTimeMs.coerceAtLeast(0L))
+            existing.playWhenReady = autoPlay
+            if (autoPlay) existing.play() else existing.pause()
+            precisionTrimSourcePlayButton?.text = if (autoPlay) "Restart source" else "Play IN → OUT"
+            precisionTrimSourceStatus?.text = (if (autoPlay) "Playing original source · " else "Source paused · ") + formatTrimMarkerTime(sourceTimeMs)
+            return
+        }
+
+        precisionTrimRestoreGlobalMs = getGlobalPosition().coerceAtLeast(0L)
+        player.pause()
+        precisionTrimSourceStatus?.text = "Opening original source…"
+        try {
+            val sourcePlayer = ExoPlayer.Builder(this).build()
+            precisionTrimSourcePlayer = sourcePlayer
+            sourcePlayer.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (precisionTrimSourcePlayer !== sourcePlayer) return
+                    if (state == Player.STATE_READY) {
+                        precisionTrimSourceStatus?.text = "Original source · ${formatTrimMarkerTime(sourcePlayer.currentPosition)}"
+                    } else if (state == Player.STATE_ENDED) {
+                        precisionTrimSourcePlayButton?.text = "Replay source"
+                        precisionTrimSourceStatus?.text = "Original source playback ended"
+                    }
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (precisionTrimSourcePlayer === sourcePlayer && isPlaying) {
+                        precisionTrimSourcePlayButton?.text = "Playing source"
+                    }
+                }
+
+                override fun onPlayerError(error: com.google.android.exoplayer2.PlaybackException) {
+                    Log.e(TAG, "Temporary source playback failed: ${error.message}", error)
+                    precisionTrimSourceStatus?.text = "Source playback unavailable: ${error.errorCodeName}"
+                    precisionTrimSourcePlayButton?.text = "Retry source"
+                }
+            })
+            playerView.player = sourcePlayer
+            sourcePlayer.setMediaItem(MediaItem.fromUri(uri), sourceTimeMs.coerceAtLeast(0L))
+            sourcePlayer.prepare()
+            sourcePlayer.playWhenReady = autoPlay
+            if (autoPlay) sourcePlayer.play()
+            precisionTrimSourcePlayButton?.text = if (autoPlay) "Playing source" else "Play IN → OUT"
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to start temporary source playback", e)
+            precisionTrimSourceStatus?.text = "Could not open original source: ${e.message ?: "unknown error"}"
+            stopPrecisionTrimSourcePlayback(restoreEditorPlayer = true)
+        }
+    }
+
+    /** Releases the audition player and restores the editor's main playlist and playhead. */
+    private fun stopPrecisionTrimSourcePlayback(restoreEditorPlayer: Boolean) {
+        precisionTrimRangePlaybackActive = false
+        precisionTrimRangeMonitor?.let { if (::playerView.isInitialized) playerView.removeCallbacks(it) }
+        precisionTrimRangeMonitor = null
+        val sourcePlayer = precisionTrimSourcePlayer
+        precisionTrimSourcePlayer = null
+        try { sourcePlayer?.stop() } catch (_: Exception) {}
+        try { sourcePlayer?.release() } catch (_: Exception) {}
+        if (restoreEditorPlayer && ::playerView.isInitialized && ::player.isInitialized) {
+            playerView.player = player
+            val restoreAt = precisionTrimRestoreGlobalMs
+            precisionTrimRestoreGlobalMs = null
+            player.pause()
+            if (restoreAt != null) {
+                playerView.post {
+                    if (!isFinishing && ::player.isInitialized) {
+                        seekToGlobalPosition(restoreAt, force = true)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun seekPrecisionTrimSourcePlayback(sourceTimeMs: Long) {
+        val sourcePlayer = precisionTrimSourcePlayer ?: return
+        val safeTime = sourceTimeMs.coerceAtLeast(0L)
+        val wasPlaying = sourcePlayer.isPlaying
+        sourcePlayer.seekTo(safeTime)
+        if (wasPlaying) {
+            sourcePlayer.playWhenReady = true
+            sourcePlayer.play()
+            precisionTrimSourcePlayButton?.text = "Playing source"
+            precisionTrimSourceStatus?.text = "Playing original source · ${formatTrimMarkerTime(safeTime)}"
+        } else {
+            sourcePlayer.pause()
+            precisionTrimSourcePlayButton?.text = "Resume source"
+            precisionTrimSourceStatus?.text = "Original source paused · ${formatTrimMarkerTime(safeTime)}"
+        }
+    }
+
+    /**
+     * Debounced source-frame scrub. The source retriever can inspect any timestamp in the original
+     * media, including frames outside the committed ExoPlayer playlist. When the timestamp is
+     * already inside the committed range, the normal video preview is also synchronized.
+     */
+    private fun schedulePrecisionTrimPreviewSeek(clipId: String, sourceTimeMs: Long) {
+        precisionTrimSeekRunnable?.let { playerView.removeCallbacks(it) }
+        val requestId = ++precisionTrimFrameRequestId
+        val runnable = Runnable {
+            val items = getSequenceItems()
+            val index = items.indexOfFirst { it.clipId == clipId }
+            val item = items.getOrNull(index) ?: return@Runnable
+            val requestedSourceMs = sourceTimeMs.coerceIn(0L, (item.durationMs - 1L).coerceAtLeast(0L))
+            val isInsideCommittedRange = requestedSourceMs >= item.trimStartMs && requestedSourceMs < item.trimEndMs
+
+            precisionTrimSourcePreviewStatus?.text = if (isInsideCommittedRange) {
+                "Source frame preview · ${formatTrimMarkerTime(requestedSourceMs)}"
+            } else {
+                "Original source frame · outside applied trim · ${formatTrimMarkerTime(requestedSourceMs)}"
+            }
+
+            // Extract from the original URI rather than the edited playlist. This is what makes
+            // newly revealed IN/OUT footage visible before Apply.
+            lifecycleScope.launch {
+                val frame = withContext(Dispatchers.IO) {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(this@VideoEditingActivity, item.uri)
+                        val extracted = retriever.getFrameAtTime(
+                            requestedSourceMs * 1000L,
+                            MediaMetadataRetriever.OPTION_CLOSEST
+                        ) ?: return@withContext null
+                        val targetWidth = (640f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+                        val scale = minOf(1f, targetWidth.toFloat() / extracted.width.coerceAtLeast(1))
+                        val scaled = if (scale < 1f) {
+                            Bitmap.createScaledBitmap(
+                                extracted,
+                                (extracted.width * scale).toInt().coerceAtLeast(1),
+                                (extracted.height * scale).toInt().coerceAtLeast(1),
+                                true
+                            ).also { if (it !== extracted) extracted.recycle() }
+                        } else extracted
+                        scaled
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Source trim frame extraction failed at ${requestedSourceMs}ms: ${e.message}")
+                        null
+                    } finally {
+                        try { retriever.release() } catch (_: Exception) {}
+                    }
+                }
+                val target = precisionTrimSourcePreview
+                if (requestId == precisionTrimFrameRequestId && target != null && precisionTrimDialog?.isShowing == true) {
+                    val previous = (target.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                    target.setImageBitmap(frame)
+                    if (previous != null && previous !== frame && !previous.isRecycled) previous.recycle()
+                    if (frame == null) precisionTrimSourcePreviewStatus?.text = "Unable to decode this source frame"
+                } else if (frame != null && !frame.isRecycled) {
+                    frame.recycle()
+                }
+            }
+
+            // When source audition is active, seek the independent original-media player for
+            // both in-range and out-of-range points. This keeps playback continuous across the
+            // committed trim boundary without mutating the editor playlist.
+            if (precisionTrimSourcePlayer != null) {
+                seekPrecisionTrimSourcePlayback(requestedSourceMs)
+            } else if (isInsideCommittedRange && ::player.isInitialized) {
+                if (player.isPlaying) player.pause()
+                if (::btnPlayPause.isInitialized) btnPlayPause.setImageResource(R.drawable.ic_play_24)
+                val clipStartGlobal = items.take(index).sumOf { it.trimmedDurationMs }
+                val sourceOffset = ((requestedSourceMs - item.trimStartMs) / item.speed.coerceAtLeast(0.01f)).toLong()
+                val previewOffset = sourceOffset.coerceIn(0L, (item.trimmedDurationMs - 1L).coerceAtLeast(0L))
+                seekToGlobalPosition(clipStartGlobal + previewOffset, force = true)
+            } else if (::player.isInitialized && player.isPlaying) {
+                player.pause()
+                if (::btnPlayPause.isInitialized) btnPlayPause.setImageResource(R.drawable.ic_play_24)
+            }
+        }
+        precisionTrimSeekRunnable = runnable
+        playerView.postDelayed(runnable, 90L)
     }
 
     private fun updateInlineTrimControls() {
@@ -3574,8 +4434,18 @@ class VideoEditingActivity : AppCompatActivity() {
             if (isInlineTrimEditing) View.GONE else View.VISIBLE
         val values = trimDraftValues
         videoEditingToolbar?.findViewById<TextView>(R.id.tvVideoTrimDraft)?.text = if (values != null) {
-            "${formatTimelineTime(values.first)} – ${formatTimelineTime(values.second)}  ·  ${formatTimelineTime((values.second - values.first).coerceAtLeast(0L))}"
+            "IN ${formatTrimMarkerTime(values.first)}   OUT ${formatTrimMarkerTime(values.second)}"
         } else ""
+        videoEditingToolbar?.findViewById<TextView>(R.id.tvVideoTrimFrameRate)?.text =
+            "${String.format(java.util.Locale.US, "%.2f", inlineTrimSourceFps).trimEnd('0').trimEnd('.')} fps · 1 frame"
+    }
+
+    private fun formatTrimMarkerTime(timeMs: Long): String {
+        val safe = timeMs.coerceAtLeast(0L)
+        val minutes = safe / 60000L
+        val seconds = (safe / 1000L) % 60L
+        val millis = safe % 1000L
+        return String.format(java.util.Locale.US, "%02d:%02d.%03d", minutes, seconds, millis)
     }
 
     private fun enterVideoEditingMode() {
@@ -4336,20 +5206,56 @@ class VideoEditingActivity : AppCompatActivity() {
     private fun splitSelectedVideo() {
         val index = selectedVideoIndex ?: return
         if (::player.isInitialized) player.pause()
-        val items = getSequenceItems()
-        val item = items.getOrNull(index) ?: return
-        val offset = playheadOffsetInClip(items, index)
-        if (!SequenceEditor.canSplit(item, offset)) {
-            val message = if (item.proxyUri != null || item.isReversed)
-                "Split isn't supported on a reversed or speed-rendered clip"
-            else "Move the playhead further inside the selected clip"
+
+        val itemsBeforeSplit = getSequenceItems()
+        val item = itemsBeforeSplit.getOrNull(index) ?: return
+        val offsetMs = playheadOffsetInClip(itemsBeforeSplit, index)
+        if (!SequenceEditor.canSplit(item, offsetMs)) {
+            val message = if (item.proxyUri != null || item.isReversed) {
+                "Split isn't available for reversed or speed-rendered clips yet"
+            } else {
+                "Move the playhead inside the selected clip before splitting"
+            }
             Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             return
         }
+
         clearInlineTrimDraft()
-        // Keep the right half selected so the end point can be split next.
-        selectedVideoIndex = index + 1
-        viewModel.splitSequenceClip(items, index, offset)
+        val splitPositionMs = getGlobalPosition()
+        val originalClipId = item.clipId
+        val isSecondCutOfRemovalRange = pendingRemovalRangeClipId == originalClipId
+
+        // The command updates the project synchronously. After the first cut, select
+        // the right side so the playhead can be moved to the end of the unwanted range.
+        // After the second cut, the unwanted middle piece is the left side of that
+        // selected right-hand piece; select it so Delete removes exactly that section.
+        viewModel.splitSequenceClip(itemsBeforeSplit, index, offsetMs)
+        val itemsAfterSplit = getSequenceItems()
+        val rightHalfIndex = index + 1
+        val rightHalf = itemsAfterSplit.getOrNull(rightHalfIndex)
+        if (rightHalf == null || rightHalf.clipId == originalClipId) {
+            selectedVideoIndex = index
+            viewModel.project.value?.let { renderTracks(it) }
+            updateSplitButtonState()
+            return
+        }
+
+        if (isSecondCutOfRemovalRange) {
+            pendingRemovalRangeClipId = null
+            selectedVideoIndex = index // left piece is the unwanted middle section
+        } else {
+            pendingRemovalRangeClipId = rightHalf.clipId
+            selectedVideoIndex = rightHalfIndex
+        }
+        seekToGlobalPosition(splitPositionMs, force = true)
+        viewModel.project.value?.let { renderTracks(it) }
+        updateSplitButtonState()
+        val guidance = if (isSecondCutOfRemovalRange) {
+            "Unwanted section selected. Tap Delete to remove it and close the gap."
+        } else {
+            "First cut complete. Move to the end of the unwanted section and tap Split again."
+        }
+        Toast.makeText(this, guidance, Toast.LENGTH_LONG).show()
     }
 
     private fun stepPlayhead(deltaMs: Long) {
@@ -4451,12 +5357,16 @@ class VideoEditingActivity : AppCompatActivity() {
     private fun deleteSelectedVideo() {
         val index = selectedVideoIndex ?: return
         val items = getSequenceItems()
-        
+        if (items.getOrNull(index) == null) return
+        val deleteAtGlobalMs = items.take(index).sumOf { it.trimmedDurationMs }
+
         if (items.size <= 1) {
             clearProjectAndShowImportScreen()
             return
         }
-        
+
+        // SequenceEditor.delete performs a ripple delete: the selected segment and
+        // its clip-specific effects/transitions are removed, and later clips shift left.
         viewModel.deleteSequenceClip(items, index)
 
         // Deleting the main clip promotes another one; keep the cached source in step.
@@ -4469,8 +5379,23 @@ class VideoEditingActivity : AppCompatActivity() {
             videoFileName = tempInputFile.name
             videoUri = promoted.uri
         }
-        selectedVideoIndex = null
-        exitVideoEditingMode()
+
+        pendingRemovalRangeClipId = null
+        val remaining = getSequenceItems()
+        if (remaining.isNotEmpty()) {
+            // Land at the cut where the deleted section began, now the start of the
+            // following clip, and keep that neighboring clip selected.
+            val nextIndex = index.coerceAtMost(remaining.lastIndex)
+            selectedVideoIndex = nextIndex
+            seekToGlobalPosition(deleteAtGlobalMs.coerceAtMost(getTotalSequenceDuration()), force = true)
+            enterVideoEditingMode()
+            project?.let { renderTracks(it) }
+            updateSplitButtonState()
+            Toast.makeText(this, "Section deleted. Timeline gap closed.", Toast.LENGTH_SHORT).show()
+        } else {
+            selectedVideoIndex = null
+            exitVideoEditingMode()
+        }
     }
 
     private fun extractAudioFromSegment(index: Int, item: com.avenged.videoeditor.models.EditOperation.MergeItem) {
@@ -5674,6 +6599,16 @@ class VideoEditingActivity : AppCompatActivity() {
 
     private fun syncUiWithPlayer() {
         val currentGlobalPos = getGlobalPosition()
+        val previewEnd = trimPreviewEndGlobalMs
+        if (previewEnd != null &&
+            android.os.SystemClock.elapsedRealtime() >= trimPreviewNotBeforeElapsedMs &&
+            currentGlobalPos >= previewEnd) {
+            trimPreviewEndGlobalMs = null
+            trimPreviewNotBeforeElapsedMs = 0L
+            if (::player.isInitialized && player.isPlaying) player.pause()
+            if (::btnPlayPause.isInitialized) btnPlayPause.setImageResource(R.drawable.ic_play_24)
+            seekToGlobalPosition(previewEnd, force = true)
+        }
         val totalDuration = getTotalSequenceDuration()
 
         if (totalDuration > 0) {
@@ -6444,6 +7379,7 @@ class VideoEditingActivity : AppCompatActivity() {
             trackTrimView.trackColor = android.graphics.Color.TRANSPARENT
             trackTrimView.maxDurationMs = stretchedMaxDurationMs
             trackTrimView.customMsPerPixel = 1.0f / pixelsPerMs
+            trackTrimView.trimSnapIntervalMs = kotlin.math.round((1000.0 / inlineTrimSourceFps) / item.speed.coerceAtLeast(0.01f)).toLong().coerceAtLeast(1L)
             trackTrimView.isSelectedTrack = (selectedVideoIndex == index)
             trackTrimView.isTrimEnabled = (selectedVideoIndex == index && isInlineTrimEditing)
             
@@ -6479,6 +7415,12 @@ class VideoEditingActivity : AppCompatActivity() {
             }
             
             trackTrimView.onTrimAdjustingWithDelta = { startMs, endMs, deltaL, deltaR ->
+                if (trimPreviewEndGlobalMs != null) {
+                    trimPreviewEndGlobalMs = null
+                    trimPreviewNotBeforeElapsedMs = 0L
+                    if (::player.isInitialized) player.pause()
+                    if (::btnPlayPause.isInitialized) btnPlayPause.setImageResource(R.drawable.ic_play_24)
+                }
                 val rawStart = (startMs * item.speed).toLong().coerceAtLeast(0L)
                 val rawEnd = (endMs * item.speed).toLong().coerceAtLeast(rawStart)
                 if (isInlineTrimEditing && trimDraftClipId == item.clipId) {
@@ -6486,11 +7428,19 @@ class VideoEditingActivity : AppCompatActivity() {
                     updateInlineTrimControls()
                 }
                 val sequenceItems = getSequenceItems()
+                // The preview playlist still represents the committed clip while the
+                // trim is being dragged. Convert the new source IN/OUT point back to
+                // an offset inside that committed clip before seeking. rawStart/rawEnd
+                // are absolute source times; seekToGlobalPosition expects timeline time.
                 val clipStartGlobal = sequenceItems.take(index).sumOf { it.trimmedDurationMs }
-                if (deltaL != 0L) {
-                    seekToGlobalPosition(clipStartGlobal + rawStart)
-                } else if (deltaR != 0L) {
-                    seekToGlobalPosition(clipStartGlobal + rawEnd)
+                val committedClipDuration = item.trimmedDurationMs.coerceAtLeast(1L)
+                if (deltaL != 0L || deltaR != 0L) {
+                    val sourcePoint = if (deltaL != 0L) rawStart else rawEnd
+                    val sourceOffsetFromCommittedIn = sourcePoint - item.trimStartMs
+                    val previewOffsetMs = (sourceOffsetFromCommittedIn / item.speed)
+                        .toLong()
+                        .coerceIn(0L, (committedClipDuration - 1L).coerceAtLeast(0L))
+                    seekToGlobalPosition(clipStartGlobal + previewOffsetMs)
                 }
 
                 trackTrimView.layoutParams = (trackTrimView.layoutParams as FrameLayout.LayoutParams).apply {
@@ -6505,7 +7455,11 @@ class VideoEditingActivity : AppCompatActivity() {
                     timelineHorizontalScroll.scrollBy(deltaPx, 0)
                 }
 
-                val currentTrimmedDur = (rawEnd - rawStart)
+                // TrackTrimView reports coordinates in timeline milliseconds
+                // (source time divided by clip speed). Keep all timeline geometry
+                // in that same unit; using rawEnd - rawStart here made sped-up clips
+                // visibly too wide and shifted every following clip.
+                val currentTrimmedDur = (endMs - startMs).coerceAtLeast(100L)
                 val newSegmentWidth = (currentTrimmedDur * pixelsPerMs).toInt()
                 
                 segmentView.layoutParams = (segmentView.layoutParams as FrameLayout.LayoutParams).apply {
@@ -6556,6 +7510,9 @@ class VideoEditingActivity : AppCompatActivity() {
             val selectVideoClip = {
                 if (selectedVideoIndex != index) {
                     clearInlineTrimDraft()
+                    if (pendingRemovalRangeClipId != null && pendingRemovalRangeClipId != item.clipId) {
+                        pendingRemovalRangeClipId = null
+                    }
                     selectedVideoIndex = index
                     enterVideoEditingMode()
                     viewModel.project.value?.let { renderTracks(it) }
@@ -7261,6 +8218,23 @@ class VideoEditingActivity : AppCompatActivity() {
     }
 
     private fun setupCustomSeeker() {
+        // Dragging the yellow handle moves the timeline underneath the fixed
+        // playhead. This keeps the ruler, clips, and preview on one time axis.
+        customVideoSeeker.onPlayheadDrag = { deltaX ->
+            val maxScroll = timeRulerView.width.coerceAtLeast(0)
+            val targetScroll = (timelineHorizontalScroll.scrollX + deltaX).toInt()
+                .coerceIn(0, maxScroll)
+            timelineHorizontalScroll.scrollTo(targetScroll, 0)
+        }
+
+        // Tapping or scrubbing the ruler selects the time at that ruler mark.
+        timeRulerView.onTimeSelected = { timeMs ->
+            val targetScroll = (timeMs * pixelsPerMs).toInt()
+            val maxScroll = timeRulerView.width.coerceAtLeast(0)
+            timelineHorizontalScroll.scrollTo(targetScroll.coerceIn(0, maxScroll), 0)
+            seekToGlobalPosition(timeMs)
+        }
+
         customVideoSeeker.onSeekListener = { seekPosition ->
             // Dismiss preview when user manually seeks
             if (isShowingPreview) dismissPreview()
@@ -7870,6 +8844,10 @@ class VideoEditingActivity : AppCompatActivity() {
             }
         }
         super.onPause()
+        precisionTrimRangePlaybackActive = false
+        precisionTrimRangeMonitor?.let { if (::playerView.isInitialized) playerView.removeCallbacks(it) }
+        precisionTrimRangeMonitor = null
+        precisionTrimSourcePlayer?.pause()
         if (::player.isInitialized) {
             player.pause()
         }
@@ -7892,6 +8870,7 @@ class VideoEditingActivity : AppCompatActivity() {
         draggableTextOverlay?.deactivate()
         draggableImageOverlay?.deactivate()
         previewFile?.delete()
+        stopPrecisionTrimSourcePlayback(restoreEditorPlayer = false)
         super.onDestroy()
         if (::player.isInitialized) {
             player.release()

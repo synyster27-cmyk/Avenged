@@ -32,6 +32,8 @@ class TrackTrimView @JvmOverloads constructor(
     var onTrimAdjustingWithDelta: ((Long, Long, Long, Long) -> Unit)? = null
     var onDragStateChanged: ((Boolean) -> Unit)? = null
     var customMsPerPixel: Float? = null
+    /** Optional frame-grid snapping interval in this view's time coordinate. */
+    var trimSnapIntervalMs: Long = 0L
 
     var trackColor: Int = Color.parseColor("#4285F4") // Default blue
     var trackLabel: String? = null
@@ -95,8 +97,12 @@ class TrackTrimView @JvmOverloads constructor(
         strokeWidth = 3f * resources.displayMetrics.density
         style = Paint.Style.STROKE
     }
-    private val trimTagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#FF4081")
+    private val inTagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#00AFA0")
+        style = Paint.Style.FILL
+    }
+    private val outTagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#F08A24")
         style = Paint.Style.FILL
     }
     private val trimLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -124,6 +130,8 @@ class TrackTrimView @JvmOverloads constructor(
     private var dragTarget = DragTarget.NONE
     private var lastTouchX = 0f
     private var downTouchX = 0f
+    private var dragStartStartTimeMs = 0L
+    private var dragStartEndTimeMs = 0L
     
     private var handleScaleAnimator: android.animation.ValueAnimator? = null
     private var currentHandleScale = 1.0f
@@ -349,12 +357,14 @@ class TrackTrimView @JvmOverloads constructor(
             val tagWidth = 30f * density
             val tagHeight = 18f * density
             val top = 3f * density
+            trimMarkerPaint.color = Color.parseColor("#00D6C5")
             canvas.drawLine(startX, 0f, startX, height.toFloat(), trimMarkerPaint)
+            trimMarkerPaint.color = Color.parseColor("#FFB04A")
             canvas.drawLine(endX, 0f, endX, height.toFloat(), trimMarkerPaint)
             leftTagRectF.set(startX, top, startX + tagWidth, top + tagHeight)
             rightTagRectF.set(endX - tagWidth, top, endX, top + tagHeight)
-            canvas.drawRoundRect(leftTagRectF, 4f * density, 4f * density, trimTagPaint)
-            canvas.drawRoundRect(rightTagRectF, 4f * density, 4f * density, trimTagPaint)
+            canvas.drawRoundRect(leftTagRectF, 4f * density, 4f * density, inTagPaint)
+            canvas.drawRoundRect(rightTagRectF, 4f * density, 4f * density, outTagPaint)
             canvas.drawText("IN", leftTagRectF.centerX(), top + tagHeight * 0.68f, trimLabelPaint)
             canvas.drawText("OUT", rightTagRectF.centerX(), top + tagHeight * 0.68f, trimLabelPaint)
         }
@@ -397,6 +407,8 @@ class TrackTrimView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 lastTouchX = event.x
                 downTouchX = event.x
+                dragStartStartTimeMs = startTimeMs
+                dragStartEndTimeMs = endTimeMs
                 // Keep edge hit targets tight and choose the nearest edge when a short
                 // clip makes the left/right hit zones overlap. Previously the left edge
                 // always won that overlap, so touching near the right edge could collapse
@@ -426,13 +438,23 @@ class TrackTrimView @JvmOverloads constructor(
                 // Dragging the body is reserved for the existing long-press clip-reorder
                 // gesture. Only the left/right handles may change trim values.
                 if (!isTrimEnabled || dragTarget == DragTarget.CENTER) return true
+                val previousStartMs = startTimeMs
+                val previousEndMs = endTimeMs
                 val dx = event.x - lastTouchX
-                val dtMs = (dx * msPerPixel).toLong()
+                val rawDeltaMs = (dx * msPerPixel).toLong()
+                val dtMs = if (trimSnapIntervalMs > 0L &&
+                    (dragTarget == DragTarget.LEFT || dragTarget == DragTarget.RIGHT)) {
+                    val origin = if (dragTarget == DragTarget.LEFT) dragStartStartTimeMs else dragStartEndTimeMs
+                    val absoluteDelta = ((event.x - downTouchX) * msPerPixel).toDouble()
+                    // Round to the nearest source-frame boundary rather than truncating.
+                    val snappedAbsolute = kotlin.math.round((origin + absoluteDelta) / trimSnapIntervalMs).toLong() * trimSnapIntervalMs
+                    snappedAbsolute - if (dragTarget == DragTarget.LEFT) startTimeMs else endTimeMs
+                } else rawDeltaMs
 
                 when (dragTarget) {
                     DragTarget.LEFT -> {
                         val minStart = 0L
-                        var maxStart = endTimeMs - 100L
+                        val maxStart = endTimeMs - 100L
                         if (maxSelectionDurationMs != null && endTimeMs - (startTimeMs + dtMs) > maxSelectionDurationMs!!) {
                             // If user drags left making the window larger than max, limit it
                             startTimeMs = endTimeMs - maxSelectionDurationMs!!
@@ -464,7 +486,10 @@ class TrackTrimView @JvmOverloads constructor(
                 lastTouchX = event.x
                 invalidate()
                 onTrimAdjusting?.invoke(startTimeMs, endTimeMs)
-                onTrimAdjustingWithDelta?.invoke(startTimeMs, endTimeMs, if (dragTarget == DragTarget.LEFT) dtMs else 0L, if (dragTarget == DragTarget.RIGHT) dtMs else 0L)
+                // The callback consumes the actual incremental delta for preview seeking.
+                val incrementalStartDelta = if (dragTarget == DragTarget.LEFT) startTimeMs - previousStartMs else 0L
+                val incrementalEndDelta = if (dragTarget == DragTarget.RIGHT) endTimeMs - previousEndMs else 0L
+                onTrimAdjustingWithDelta?.invoke(startTimeMs, endTimeMs, incrementalStartDelta, incrementalEndDelta)
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {

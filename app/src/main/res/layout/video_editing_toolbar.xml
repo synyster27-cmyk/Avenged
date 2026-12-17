@@ -80,15 +80,84 @@
             android:visibility="gone"
             android:paddingHorizontal="6dp">
 
-            <TextView
-                android:id="@+id/tvVideoTrimDraft"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:text="00:00 – 00:00 · 00:00"
-                android:textSize="10sp"
-                android:textColor="@color/toolTextInactive"
-                android:fontFamily="sans-serif-medium" />
+                android:orientation="vertical"
+                android:layout_marginEnd="6dp">
+                <TextView
+                    android:id="@+id/tvVideoTrimDraft"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="IN 00:00.000   OUT 00:00.000"
+                    android:textSize="10sp"
+                    android:textColor="@color/toolTextInactive"
+                    android:fontFamily="sans-serif-medium" />
+                <TextView
+                    android:id="@+id/tvVideoTrimFrameRate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="30 fps · 1 frame"
+                    android:textSize="9sp"
+                    android:textColor="@color/toolTextInactive" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btnOpenPrecisionTrim"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="76dp"
+                android:layout_marginEnd="6dp"
+                android:text="Precision"
+                android:textAllCaps="false"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnTrimInPrevFrame"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:minWidth="48dp"
+                android:layout_marginEnd="2dp"
+                android:text="IN −1f"
+                android:textAllCaps="false"
+                android:textSize="10sp" />
+            <Button
+                android:id="@+id/btnTrimInNextFrame"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:minWidth="48dp"
+                android:layout_marginEnd="4dp"
+                android:text="IN +1f"
+                android:textAllCaps="false"
+                android:textSize="10sp" />
+            <Button
+                android:id="@+id/btnTrimOutPrevFrame"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:minWidth="54dp"
+                android:layout_marginEnd="2dp"
+                android:text="OUT −1f"
+                android:textAllCaps="false"
+                android:textSize="10sp" />
+            <Button
+                android:id="@+id/btnTrimOutNextFrame"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:minWidth="54dp"
+                android:layout_marginEnd="6dp"
+                android:text="OUT +1f"
+                android:textAllCaps="false"
+                android:textSize="10sp" />
+
+            <Button
+                android:id="@+id/btnVideoTrimPreview"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="72dp"
+                android:layout_marginEnd="6dp"
+                android:text="Preview"
+                android:textAllCaps="false"
+                android:textSize="12sp" />
 
             <Button
                 android:id="@+id/btnVideoTrimDiscard"

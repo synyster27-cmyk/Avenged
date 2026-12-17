@@ -1,0 +1,16 @@
+Avenged CapCut-style trim workflow — Step 4
+
+Baseline: Avenged-CapCut-Style-Trim-Integration-v4.zip
+
+Changes in this step:
+- Added a Preview button to the existing staged inline-trim action group.
+- Preview starts at the staged IN point and plays toward the staged OUT point.
+- Playback automatically pauses at the staged OUT point.
+- Preview range is intersected with the currently committed clip range because the active ExoPlayer playlist still contains the committed clip until Apply is pressed.
+- If a draft expands outside the currently loaded clip, the currently loaded portion is previewed; the user is told to apply the trim first to preview newly revealed source frames.
+- Starting another trim drag stops audition playback. Applying/cancelling or exiting trim also clears the preview stop marker.
+- Existing Apply/Cancel, split, delete, and ripple-delete behavior remains in place.
+
+Validation:
+- ZIP integrity and source diff checks performed.
+- Android Gradle compilation and device playback testing have not been completed in this environment.

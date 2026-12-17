@@ -97,6 +97,34 @@ fun VideoEditingViewModel.updateClipTrimById(clipId: String, startMs: Long, endM
     })
 }
 
+
+/** Persists independent source-audio trim and fade settings on a timeline clip. */
+fun VideoEditingViewModel.updateClipAudioEditById(
+    clipId: String, audioStartMs: Long, audioEndMs: Long, fadeInMs: Long, fadeOutMs: Long
+) {
+    executeCommand(MutateListCommand("Edit Clip Audio") { ops ->
+        val mergeIdx = ops.indexOfFirst { it is EditOperation.Merge }
+        if (mergeIdx < 0) return@MutateListCommand ops
+        val mergeOp = ops[mergeIdx] as EditOperation.Merge
+        val items = mergeOp.items.toMutableList()
+        val itemIdx = items.indexOfFirst { it.clipId == clipId }
+        if (itemIdx >= 0) {
+            val item = items[itemIdx]
+            val start = audioStartMs.coerceIn(0L, item.durationMs)
+            val end = audioEndMs.coerceIn((start + 1L).coerceAtMost(item.durationMs), item.durationMs)
+            val duration = (end - start).coerceAtLeast(1L)
+            items[itemIdx] = item.copy(
+                audioTrimStartMs = start, audioTrimEndMs = end,
+                audioFadeInMs = fadeInMs.coerceIn(0L, duration),
+                audioFadeOutMs = fadeOutMs.coerceIn(0L, duration)
+            )
+        }
+        val updated = ops.toMutableList()
+        updated[mergeIdx] = mergeOp.copy(items = items)
+        updated
+    })
+}
+
 fun VideoEditingViewModel.updateMergeItemTrim(index: Int, startMs: Long, endMs: Long) {
     executeCommand(MutateListCommand("Trim Clip") { ops ->
         val mergeIdx = ops.indexOfFirst { it is EditOperation.Merge }
