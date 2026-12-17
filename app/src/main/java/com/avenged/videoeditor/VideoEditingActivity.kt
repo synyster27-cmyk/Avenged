@@ -2995,7 +2995,6 @@ class VideoEditingActivity : AppCompatActivity() {
         }
         findViewById<LinearLayout>(R.id.editingControlsWrapper)?.visibility = View.GONE
         findViewById<View>(R.id.timelineContainer)?.visibility = View.GONE
-        findViewById<View>(R.id.timelineDivider)?.visibility = View.GONE
         if (::player.isInitialized && player.isPlaying) {
             player.pause()
         }
@@ -3006,7 +3005,6 @@ class VideoEditingActivity : AppCompatActivity() {
         textEditingToolbar?.visibility = View.GONE
         findViewById<LinearLayout>(R.id.editingControlsWrapper)?.visibility = View.VISIBLE
         findViewById<View>(R.id.timelineContainer)?.visibility = View.VISIBLE
-        findViewById<View>(R.id.timelineDivider)?.visibility = View.VISIBLE
         setActiveToolButton(0)
     }
 
@@ -3233,7 +3231,6 @@ class VideoEditingActivity : AppCompatActivity() {
         updateSubtitlesUi()
         findViewById<LinearLayout>(R.id.editingControlsWrapper)?.visibility = View.GONE
         findViewById<View>(R.id.timelineContainer)?.visibility = View.GONE
-        findViewById<View>(R.id.timelineDivider)?.visibility = View.GONE
         if (::player.isInitialized && player.isPlaying) {
             player.pause()
         }
@@ -3247,7 +3244,6 @@ class VideoEditingActivity : AppCompatActivity() {
         subtitlesEditingToolbar?.visibility = View.GONE
         findViewById<LinearLayout>(R.id.editingControlsWrapper)?.visibility = View.VISIBLE
         findViewById<View>(R.id.timelineContainer)?.visibility = View.VISIBLE
-        findViewById<View>(R.id.timelineDivider)?.visibility = View.VISIBLE
         setActiveToolButton(0)
     }
 
